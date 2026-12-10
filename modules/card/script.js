@@ -1,4 +1,4 @@
-// 直接在模組內引入資料庫 SDK
+﻿// 直接在模組內引入資料庫 SDK
 import "https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js";
 import "https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js";
 
@@ -207,39 +207,52 @@ export default {
                 }
             </style>
 
-            <div class="space-y-6" style="padding-bottom: 60px;">
-                <!-- 頂部導覽與抽卡控制列 -->
-                <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between theme-card p-4 rounded-2xl border border-slate-700 shadow-sm gap-3" style="background: #1e293b; color: #f8fafc;">
-                    <div class="flex items-center space-x-3">
-                        <button id="card-back-btn" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 font-bold text-xs rounded-xl transition cursor-pointer text-slate-200">← 返回大廳</button>
-                        <h2 class="font-black text-purple-400 text-base">🎴 數位收藏卡牌圖鑑</h2>
-                    </div>
-                    <div class="flex items-center space-x-3">
-                        <div class="flex items-center bg-amber-500/10 px-3 py-1.5 rounded-full border border-amber-500/30">
-                            <span class="mr-1">💰</span>
-                            <span id="card-user-coins" class="font-black text-amber-400">--</span> 點
+            <div class="space-y-6 animate-fade-in" style="padding-bottom: 60px;">
+                <!-- 繪本卡牌圖鑑 Hero Banner -->
+                <section class="hero-banner-wrap relative overflow-hidden">
+                    <img src="./assets/img/oxford/hero-cards.jpg" alt="卡牌圖鑑插畫" class="hero-banner-art" />
+                    <div class="hero-banner-scrim"></div>
+                    <div class="relative z-10 h-full flex flex-col justify-center p-6 sm:px-9 sm:py-7 max-w-2xl">
+                        <div class="flex items-center gap-2 mb-2.5">
+                            <span class="seal-stamp text-xs px-2.5 py-0.5">典藏卡牌圖鑑</span>
+                            <span class="text-xs font-bold text-mutedText">答題集點召喚專屬收藏卡</span>
                         </div>
-                        <button id="draw-card-btn" class="px-4 py-2.5 bg-purple-600 hover:bg-purple-500 text-white font-black text-xs rounded-xl transition cursor-pointer shadow">
-                            🎁 抽取卡包 (30點)
-                        </button>
+                        <h1 class="font-serif text-2xl sm:text-3xl font-black text-indigoInk leading-snug tracking-wide">
+                            GEPT 典藏卡牌工坊
+                        </h1>
+                        <p class="ui-desc text-mutedText mt-2 max-w-lg leading-relaxed">
+                            累積練習點數就能開啟三連抽神秘卡包，收集 N / R / SR / SSR 全系列原創圖鑑！
+                        </p>
+                        <div class="flex flex-wrap items-center gap-3 mt-4">
+                            <div class="flex items-center bg-white/95 px-3.5 py-2 rounded-full border border-[#CFD9E7] shadow-sm text-xs font-black text-indigoInk">
+                                <i class="fa-solid fa-coins text-gilded mr-1.5"></i>
+                                持有 <span id="card-user-coins" class="font-black text-cinnabar mx-1">--</span> 點
+                            </div>
+                            <button id="draw-card-btn" class="px-5 py-2.5 bg-cinnabar hover:bg-cinnabarHover text-white font-black text-xs sm:text-sm rounded-xl transition cursor-pointer shadow btn-storybook">
+                                <i class="fa-solid fa-gift mr-1"></i>抽取卡包 (30點)
+                            </button>
+                            <button id="card-back-btn" class="px-3.5 py-2.5 bg-white/90 hover:bg-paperDark text-indigoInk font-bold text-xs rounded-xl border border-[#CFD9E7] transition cursor-pointer">
+                                ← 返回大廳
+                            </button>
+                        </div>
                     </div>
-                </div>
+                </section>
 
                 <!-- 系列類別切換分頁列（全部系列放最右邊） -->
-                <div id="card-category-tabs" class="flex flex-wrap items-center gap-2 bg-slate-900 p-2 rounded-2xl border border-slate-700">
-                    <span class="px-3 py-1.5 text-xs text-slate-400">載入系列中...</span>
+                <div id="card-category-tabs" class="flex flex-wrap items-center gap-2 academy-card p-2.5">
+                    <span class="px-3 py-1.5 text-xs text-mutedText font-bold">載入系列中...</span>
                 </div>
 
                 <!-- 卡牌圖鑑展示區 -->
-                <div class="theme-card p-6 rounded-2xl border border-slate-700 space-y-4" style="background: #1e293b; color: #f8fafc;">
-                    <div class="flex items-center justify-between pb-3 border-b border-slate-700">
-                        <h3 id="card-stats-title" class="font-black text-lg text-slate-200">✨ 載入中...</h3>
-                        <span id="card-collection-progress" class="text-xs font-bold text-purple-400">已蒐集：0 / 0</span>
+                <div class="academy-card p-5 sm:p-6 space-y-4">
+                    <div class="flex items-center justify-between pb-3 border-b border-[#E9EFF6]">
+                        <h3 id="card-stats-title" class="font-serif font-black text-lg text-indigoInk">載入中...</h3>
+                        <span id="card-collection-progress" class="text-xs font-black text-cinnabar bg-rose-50 px-3 py-1 rounded-full border border-rose-200">已蒐集：0 / 0</span>
                     </div>
 
                     <!-- 卡片網格：手機 2 張、桌機 4 張一列，採用 3:4 直向比例設計 -->
                     <div id="card-grid-container" class="grid grid-cols-2 md:grid-cols-4 gap-4 pt-2">
-                        <p class="text-slate-400 text-center col-span-full py-8">⏳ 正在載入卡牌資料...</p>
+                        <p class="text-mutedText text-center col-span-full py-8 font-bold">正在載入卡牌資料...</p>
                     </div>
                 </div>
             </div>
@@ -496,11 +509,11 @@ export default {
 
             categories.forEach(cat => {
                 const isActive = activeCategory === cat;
-                tabsHtml += `<button class="px-4 py-2 rounded-xl font-bold text-xs ${isActive ? 'bg-purple-600 text-white shadow' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} transition cursor-pointer category-tab" data-cat="${cat}">${cat}</button>`;
+                tabsHtml += `<button class="px-4 py-2 rounded-xl font-black text-xs ${isActive ? 'bg-indigoInk text-white shadow-sm' : 'bg-paperDark text-indigoInk hover:bg-stone-200 border border-[#CFD9E7]'} transition cursor-pointer category-tab" data-cat="${cat}">${cat}</button>`;
             });
 
             const isAllActive = activeCategory === "all";
-            tabsHtml += `<button class="ml-auto px-4 py-2 rounded-xl font-bold text-xs border ${isAllActive ? 'bg-amber-500 text-slate-950 border-amber-400 shadow' : 'bg-slate-800/80 text-amber-300 border-amber-500/30 hover:bg-slate-700'} transition cursor-pointer category-tab" data-cat="all">全部系列</button>`;
+            tabsHtml += `<button class="ml-auto px-4 py-2 rounded-xl font-black text-xs border ${isAllActive ? 'bg-cinnabar text-white border-cinnabar shadow-sm' : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'} transition cursor-pointer category-tab" data-cat="all">全部系列</button>`;
 
             tabsContainer.innerHTML = tabsHtml;
 
@@ -539,26 +552,26 @@ export default {
                 const rarityColor = getRarityStyle(card.rarity);
 
                 return `
-                    <div class="card-item p-3.5 rounded-2xl border-2 ${isOwned ? 'border-purple-500/60 bg-slate-900 shadow-md shadow-purple-500/5' : 'border-slate-800 bg-slate-900/40 opacity-60'} flex flex-col justify-between transition hover:scale-[1.03] cursor-pointer" data-id="${card.id}">
+                    <div class="card-item p-3.5 rounded-2xl border-2 ${isOwned ? 'border-[#B8C6DA] bg-paper shadow-sm hover:border-cinnabar/70' : 'border-[#D8E0EB] bg-paperDark/45 opacity-75'} flex flex-col justify-between transition hover:-translate-y-1 cursor-pointer" data-id="${card.id}">
                         <div>
                             <div class="flex justify-between items-center mb-2">
-                                <span class="font-mono text-xs font-bold text-slate-400">${card.id}</span>
+                                <span class="font-mono text-xs font-bold text-mutedText">${card.id}</span>
                                 <span class="px-2 py-0.5 rounded text-[10px] font-black border ${rarityColor}">${card.rarity}</span>
                             </div>
-                            <div class="w-full aspect-[3/4] bg-slate-950 rounded-xl overflow-hidden flex items-center justify-center border border-slate-800 mb-3 relative shadow-inner">
+                            <div class="w-full aspect-[3/4] bg-paperDark rounded-xl overflow-hidden flex items-center justify-center border border-[#CFD9E7] mb-3 relative shadow-inner">
                                 ${isOwned && card.imageUrl ?
                                     `<img src="${getFastImageSrc(card.imageUrl)}" alt="${card.name}" loading="lazy" class="w-full h-full object-cover">` :
-                                    `<div class="text-3xl text-slate-600">${isOwned ? '🎴' : '🔒'}</div>`
+                                    `<div class="text-3xl text-mutedText/60">${isOwned ? '🎴' : '🔒'}</div>`
                                 }
-                                ${isOwned && count > 1 ? `<span class="absolute top-1 right-1 px-2 py-0.5 bg-purple-600 text-white rounded-full text-[10px] font-black shadow">x${count}</span>` : ''}
+                                ${isOwned && count > 1 ? `<span class="absolute top-1 right-1 px-2 py-0.5 bg-cinnabar text-white rounded-full text-[10px] font-black shadow">x${count}</span>` : ''}
                             </div>
-                            <h4 class="font-black text-sm text-slate-100 truncate">${card.name}</h4>
-                            <p class="text-[11px] text-slate-400 mt-0.5">${cardCat}</p>
+                            <h4 class="font-black text-sm text-indigoInk truncate">${card.name}</h4>
+                            <p class="text-[11px] text-mutedText mt-0.5">${cardCat}</p>
                         </div>
-                        <div class="mt-3 pt-2 border-t border-slate-800 text-center">
+                        <div class="mt-3 pt-2 border-t border-[#E9EFF6] text-center">
                             ${isOwned ?
-                                `<span class="text-xs font-bold text-emerald-400">✓ 已擁有 (${count})</span>` :
-                                `<span class="text-xs font-medium text-slate-500">🔒 未解鎖</span>`
+                                `<span class="text-xs font-black text-jade">✓ 已擁有 (${count})</span>` :
+                                `<span class="text-xs font-bold text-mutedText">🔒 未解鎖</span>`
                             }
                         </div>
                     </div>
@@ -600,6 +613,10 @@ export default {
         function playGachaSequence(drawnCards) {
             clearGachaTimers();
             isCollecting = false;
+            const bestRarity = drawnCards.some((c) => c?.rarity === "SSR")
+                ? "SSR"
+                : drawnCards.some((c) => c?.rarity === "SR") ? "SR" : "N";
+            window.SoundFX?.playGacha?.(bestRarity);
             gachaModal.classList.remove("hidden");
             gachaBagStage.classList.remove("hidden");
             gachaCardsStage.classList.add("hidden");

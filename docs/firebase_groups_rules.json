@@ -1,0 +1,36 @@
+{
+  "_comment": "請將下方 gept_groups 與 gept_group_invites 兩個區塊合併貼入 Firebase Console → Realtime Database → Rules 的 rules 物件內（絕不會動到您原本的 licenses / users / GEPT_Core_Basic 規則）",
+  "gept_groups": {
+    "$groupId": {
+      ".read": true,
+      ".write": true,
+      "boggleRoom": {
+        "found": {
+          "$word": {
+            ".validate": "newData.hasChildren(['word', 'uid', 'name', 'score', 'at'])"
+          }
+        }
+      },
+      "wordSearchRoom": {
+        "found": {
+          "$slotKey": {
+            ".validate": "newData.hasChildren(['wordIdx', 'upper', 'uid', 'name', 'at'])"
+          }
+        }
+      },
+      "crosswordRoom": {
+        "solved": {
+          "$slotKey": {
+            ".validate": "newData.hasChildren(['wordIdx', 'upper', 'uid', 'name', 'at'])"
+          }
+        }
+      }
+    }
+  },
+  "gept_group_invites": {
+    "$inviteCode": {
+      ".read": true,
+      ".write": true
+    }
+  }
+}

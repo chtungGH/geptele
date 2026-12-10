@@ -1,0 +1,12 @@
+# Cloudflare Pages 快取標頭設定
+# 1. HTML 與主要入口不快取，確保每次更新學員重新整理即可拿到最新版
+/
+  Cache-Control: no-cache, must-revalidate
+/index.html
+  Cache-Control: no-cache, must-revalidate
+
+# 2. 靜態插畫與標準英文詞典長效快取，加速台灣與全球載入
+/assets/img/*
+  Cache-Control: public, max-age=604800
+/assets/data/*
+  Cache-Control: public, max-age=604800

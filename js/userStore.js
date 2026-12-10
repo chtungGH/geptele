@@ -5,7 +5,9 @@ const UserStore = (() => {
   const PROFILE_PREFIX = 'boshen_profile_';
   const RULES_CACHE_KEY = 'boshen_game_rules_cache';
   const THEME_KEY = 'boshen_active_theme';
-  const DEFAULT_THEME = 'default';
+  const FONT_SCALE_KEY = 'boshen_font_scale';
+  const DEFAULT_THEME = 'academy';
+  const DEFAULT_FONT_SCALE = 'standard';
   const listeners = new Set();
 
   // 預設積點與商城規則（離線或尚未從 Google Sheets 同步時的保底值）
@@ -215,8 +217,11 @@ const UserStore = (() => {
     });
 
     if (typeof window.__setTopBarStatus === 'function') {
+      const displayName = String(profile.name || '').trim() || (userId === '50TEST' ? '試用學員' : userId);
       window.__setTopBarStatus({
         id: userId,
+        displayName,
+        avatarUrl: profile.avatarUrl || profile.avatar || '',
         points: Number(profile.points ?? 0),
         uniqueCards,
         totalCards,
@@ -228,6 +233,10 @@ const UserStore = (() => {
       const targetTheme = normalizeTheme(profile.theme);
       if (document.documentElement.dataset.theme !== targetTheme) {
         syncThemeToDOM(targetTheme);
+      }
+      const targetFont = getFontScale();
+      if (document.documentElement.dataset.fontScale !== targetFont) {
+        document.documentElement.dataset.fontScale = targetFont;
       }
     }
   }
@@ -600,6 +609,28 @@ const UserStore = (() => {
     });
   }
 
+  function getFontScale() {
+    try {
+      const local = localStorage.getItem(FONT_SCALE_KEY);
+      if (local === 'large' || local === 'standard') return local;
+    } catch {}
+    return state?.profile?.fontScale === 'large' ? 'large' : DEFAULT_FONT_SCALE;
+  }
+
+  async function setFontScale(scale) {
+    const safe = String(scale || '').trim().toLowerCase() === 'large' ? 'large' : DEFAULT_FONT_SCALE;
+    try { localStorage.setItem(FONT_SCALE_KEY, safe); } catch {}
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.dataset.fontScale = safe;
+    }
+    state.profile.fontScale = safe;
+    await updateProfile((profile) => {
+      profile.fontScale = safe;
+    });
+    emit('fontScale:updated', { fontScale: safe });
+    return safe;
+  }
+
   // 切換全站主題（同步更新 localStorage、Firebase 與跨分頁）
   async function setTheme(themeId) {
     const nextTheme = normalizeTheme(themeId);
@@ -721,6 +752,8 @@ const UserStore = (() => {
     getAllRules,
     getTheme,
     setTheme,
+    getFontScale,
+    setFontScale,
     calcPracticePoints,
     resetStreakPoints,
     switchUser,

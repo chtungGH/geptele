@@ -1,112 +1,439 @@
-<!DOCTYPE html>
-<html lang="zh-TW">
+﻿<!DOCTYPE html>
+<html lang="zh-TW" data-theme="academy">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>玩轉數位學習小站</title>
-    <script>
-        (() => {
-            try {
-                const savedTheme = localStorage.getItem("boshen_active_theme") || "default";
-                document.documentElement.dataset.theme = savedTheme;
-            } catch {}
-        })();
-    </script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="./assets/css/theme.css">
-    <style>
-        body {
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>玩轉 GEPT 英檢學院｜英倫牛津互動英語平台</title>
+  <script>
+    (() => {
+      try {
+        const savedTheme = localStorage.getItem("boshen_active_theme") || "academy";
+        document.documentElement.dataset.theme = (savedTheme === "celadon") ? "celadon" : "academy";
+        const savedFont = localStorage.getItem("boshen_font_scale") === "large" ? "large" : "standard";
+        document.documentElement.dataset.fontScale = savedFont;
+      } catch {}
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Merriweather:wght@700;900&family=Noto+Sans+TC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            paper: "#F5F7FA",
+            paperDark: "#E9EFF6",
+            indigoInk: "#1B365D",
+            indigoLight: "#2B4C7E",
+            cinnabar: "#C6362F",
+            cinnabarHover: "#A02822",
+            gilded: "#D49B35",
+            gildedLight: "#FEF3C7",
+            jade: "#2E6F5E",
+            inkText: "#1E293B",
+            mutedText: "#5B6B82"
+          },
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', '"Noto Sans TC"', "sans-serif"],
+            serif: ['"Merriweather"', '"Noto Sans TC"', "serif"]
+          }
         }
-    </style>
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="./assets/css/theme.css?v=20261210d" />
 </head>
-<body class="flex flex-col min-h-screen">
+<body class="min-h-screen flex flex-col selection:bg-indigoInk selection:text-white">
 
-    <!-- 頂部標題列 -->
-    <header class="bg-slate-900 border-b border-slate-800 p-4 text-center text-sky-400 font-bold sticky top-0 z-40">
-        <div data-theme-copy="app.title">玩轉數位學習小站－GEPT英檢初級單字練習</div>
-        <div class="mt-1 flex flex-wrap justify-center items-center gap-3 text-xs font-normal text-slate-300">
-            <span>ID：<strong id="top-bind-id" class="text-amber-300" data-bind="user.id">50TEST</strong></span>
-            <span>點數：<strong id="top-bind-points" class="text-emerald-300" data-bind="user.points">0</strong></span>
-            <span>卡牌：<strong id="top-bind-cards" class="text-pink-300" data-bind="user.uniqueCards">0</strong> 種（<span id="top-bind-card-copies" data-bind="user.totalCards">0</span> 張）</span>
-            <span>練習：<strong id="top-bind-practice" class="text-sky-300" data-bind="user.totalPractice">0</strong> 次</span>
-            <button id="top-auth-action-btn" type="button" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border border-slate-700 bg-slate-800 hover:bg-slate-700 text-amber-300 transition cursor-pointer">登入 / 試用</button>
+  <!-- ==================== 英倫牛津學院頂部導覽列 ==================== -->
+  <header class="sticky top-0 z-40 backdrop-blur-md academy-header">
+    <div class="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <!-- 左側：英倫牛津校徽盾牌 Logo -->
+      <button type="button" id="brand-home-btn" class="flex items-center gap-2.5 text-left cursor-pointer group shrink-0">
+        <div class="w-10 h-10 rounded-b-2xl rounded-t-lg bg-gradient-to-b from-indigoInk to-indigoLight text-white flex flex-col items-center justify-center shadow-sm border-2 border-gilded/90 shrink-0 group-hover:scale-105 transition-transform">
+          <i class="fa-solid fa-graduation-cap text-[11px] text-amber-300 leading-none mb-0.5"></i>
+          <span class="font-serif font-black text-[10px] tracking-wider leading-none">GEPT</span>
         </div>
-    </header>
+        <div>
+          <div class="font-serif font-black text-base sm:text-lg text-indigoInk tracking-tight leading-tight flex items-center gap-1.5">
+            <span>GEPT Oxford Club</span>
+            <span class="hidden lg:inline-block text-[10px] font-sans font-extrabold px-2 py-0.5 rounded-full bg-paperDark text-indigoInk border border-[#CFD9E7]">初級學院</span>
+          </div>
+          <p class="text-[11px] text-mutedText hidden sm:block leading-tight mt-0.5">玩轉英檢初級・發音與分級題庫特訓站</p>
+        </div>
+      </button>
 
-    <!-- 中間模組動態掛載區 -->
-    <main id="app-view" class="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 pb-24">
-        <div class="text-center text-slate-400 mt-20">載入中...</div>
-    </main>
+      <!-- 中央：桌機英倫膠囊主導覽列 -->
+      <nav id="desktop-nav-menu" class="hidden md:flex items-center gap-1 bg-paper/90 p-1 rounded-full border border-[#D8E0EB]" aria-label="主導覽"></nav>
 
-    <!-- 底部手機版導覽列 -->
-    <nav id="nav-menu" class="fixed bottom-0 left-0 right-0 bg-slate-900 border-t border-slate-800 p-2 z-50 flex justify-around items-center shadow-2xl">
-    </nav>
+      <!-- 右側：點數膠囊 ＋ 英倫小柯基頭像快捷抽屜 -->
+      <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <div class="flex items-center gap-1.5 bg-white border border-[#D8E0EB] px-2.5 sm:px-3 py-1.5 rounded-full text-xs shadow-sm">
+          <i class="fa-solid fa-coins text-gilded"></i>
+          <strong id="top-bind-points" class="font-black text-indigoInk text-sm leading-none" data-bind="user.points">0</strong>
+          <span class="hidden sm:inline text-mutedText font-bold">pts</span>
+        </div>
 
-    <script src="./js/userStore.js"></script>
-    <script>
-        (() => {
-            function applyTopBarValues(payload = {}) {
-                const idEl = document.getElementById("top-bind-id");
-                const ptsEl = document.getElementById("top-bind-points");
-                const uniqueCardsEl = document.getElementById("top-bind-cards");
-                const totalCardsEl = document.getElementById("top-bind-card-copies");
-                const practiceEl = document.getElementById("top-bind-practice");
+        <div class="relative">
+          <button
+            type="button"
+            id="avatar-menu-btn"
+            aria-expanded="false"
+            aria-haspopup="true"
+            class="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-white border border-[#D8E0EB] hover:border-indigoInk/50 transition shadow-sm cursor-pointer"
+          >
+            <span class="relative shrink-0">
+              <img id="top-avatar-img" src="./assets/img/oxford/mascot-corgi.jpg" alt="學員頭像" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='./assets/img/oxford/mascot-corgi.jpg';}" class="w-7 h-7 rounded-full object-cover border-2 border-gilded/70" />
+              <span id="top-mute-dot" class="hidden absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-cinnabar border-2 border-white" title="目前已靜音"></span>
+            </span>
+            <span id="top-avatar-label" class="text-xs font-black text-indigoInk hidden sm:inline max-w-[112px] truncate" data-bind="user.name">試用學員</span>
+            <i class="fa-solid fa-chevron-down text-[10px] text-mutedText"></i>
+          </button>
 
-                if (payload.id !== undefined && idEl) idEl.textContent = String(payload.id || "50TEST");
-                if (payload.points !== undefined && ptsEl) ptsEl.textContent = String(Number(payload.points ?? 0));
-                if (payload.uniqueCards !== undefined && uniqueCardsEl) uniqueCardsEl.textContent = String(Number(payload.uniqueCards ?? 0));
-                if (payload.totalCards !== undefined && totalCardsEl) totalCardsEl.textContent = String(Number(payload.totalCards ?? 0));
-                if (payload.practiceCount !== undefined && practiceEl) practiceEl.textContent = String(Number(payload.practiceCount ?? 0));
+          <!-- 收納式快捷控制抽屜 -->
+          <div id="avatar-popover" class="hidden absolute right-0 mt-2 w-72 bg-white border border-[#CFD9E7] rounded-2xl shadow-xl p-4 space-y-3 z-50 animate-fade-in">
+            <div class="flex items-center justify-between gap-2 pb-3 border-b border-[#E9EFF6]">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <img id="popover-avatar-img" src="./assets/img/oxford/mascot-corgi.jpg" alt="學員頭像" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='./assets/img/oxford/mascot-corgi.jpg';}" class="w-10 h-10 rounded-full object-cover border-2 border-gilded/70 shrink-0" />
+                <div class="min-w-0">
+                  <div id="popover-user-name" class="text-sm font-black text-indigoInk truncate" data-bind="user.name">試用學員</div>
+                  <div class="text-[11px] text-mutedText font-bold truncate">ID：<span id="top-bind-id" class="font-mono text-indigoInk" data-bind="user.id">50TEST</span></div>
+                </div>
+              </div>
+              <span id="header-mode-pill" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 shrink-0">50 字試用模式</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <div class="bg-paper border border-[#D8E0EB] rounded-xl px-2.5 py-2">
+                <div class="text-[11px] text-mutedText font-bold flex items-center gap-1">
+                  <i class="fa-solid fa-layer-group text-jade"></i> 收藏卡牌
+                </div>
+                <div class="font-black text-indigoInk mt-0.5">
+                  <strong id="top-bind-cards" data-bind="user.uniqueCards">0</strong>種<span class="text-[11px] font-bold text-mutedText">（<span id="top-bind-card-copies" data-bind="user.totalCards">0</span>張）</span>
+                </div>
+              </div>
+              <div class="bg-paper border border-[#D8E0EB] rounded-xl px-2.5 py-2">
+                <div class="text-[11px] text-mutedText font-bold flex items-center gap-1">
+                  <i class="fa-solid fa-pen-nib text-indigoInk"></i> 累計練習
+                </div>
+                <div class="font-black text-indigoInk mt-0.5">
+                  <strong id="top-bind-practice" data-bind="user.totalPractice">0</strong> <span class="text-[11px] font-bold text-mutedText">回合</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button id="top-font-btn" type="button" class="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-paperDark hover:bg-slate-200 border-[#CFD9E7] text-indigoInk" aria-pressed="false">
+                <i class="fa-solid fa-text-height"></i>
+                <span id="top-font-label">標準字</span>
+              </button>
+
+              <button id="top-mute-btn" type="button" class="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-paperDark hover:bg-slate-200 border-[#CFD9E7] text-indigoInk" aria-pressed="false">
+                <i class="fa-solid fa-volume-high"></i>
+                <span>聲音開</span>
+              </button>
+            </div>
+
+            <button id="top-accent-btn" type="button" class="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-[#CFD9E7] bg-paper hover:bg-paperDark text-xs font-bold text-indigoInk transition cursor-pointer">
+              <span><i class="fa-solid fa-earth-americas text-jade mr-1.5"></i>英文發音口音</span>
+              <span id="top-accent-label" class="px-2 py-0.5 rounded-full bg-white border border-[#CFD9E7] text-[11px] font-black text-indigoInk">美式 US</span>
+            </button>
+
+            <div class="flex items-center justify-between px-3 py-2 rounded-xl border border-[#CFD9E7] bg-paper text-xs font-bold text-indigoInk">
+              <span><i class="fa-solid fa-gauge-high text-gilded mr-1.5"></i>預設語速</span>
+              <div class="flex items-center gap-1.5">
+                <button id="top-rate-down" type="button" class="w-6 h-6 rounded-lg bg-white hover:bg-paperDark border border-[#CFD9E7] font-black text-indigoInk cursor-pointer">-</button>
+                <span id="top-rate-label" class="font-mono font-black text-indigoInk min-w-[38px] text-center">1.1x</span>
+                <button id="top-rate-up" type="button" class="w-6 h-6 rounded-lg bg-white hover:bg-paperDark border border-[#CFD9E7] font-black text-indigoInk cursor-pointer">+</button>
+              </div>
+            </div>
+
+            <button id="top-autospeak-btn" type="button" class="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-[#CFD9E7] bg-paper hover:bg-paperDark text-xs font-bold text-indigoInk transition cursor-pointer">
+              <span><i class="fa-solid fa-headphones text-indigoLight mr-1.5"></i>測驗預設發音</span>
+              <span id="top-autospeak-label" class="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-[11px] font-black text-jade">開啟</span>
+            </button>
+
+            <button id="top-auth-action-btn" type="button" class="w-full bg-indigoInk hover:bg-indigoLight text-white text-xs font-black px-3 py-2.5 rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer btn-storybook">
+              <i class="fa-solid fa-key"></i>
+              <span>序號登入</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== 模組動態掛載主視圖 ==================== -->
+  <main id="app-view" class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-6 pb-24 md:pb-10">
+    <div class="flex flex-col items-center justify-center py-20 text-mutedText">
+      <div class="w-10 h-10 border-4 border-slate-200 border-t-indigoInk rounded-full animate-spin mb-3"></div>
+      <p class="text-sm font-bold">GEPT Oxford Club 載入中...</p>
+    </div>
+  </main>
+
+  <!-- ==================== 桌機頁尾 ==================== -->
+  <footer class="hidden md:block bg-white/90 border-t border-[#D8E0EB] mt-auto py-5">
+    <div class="max-w-6xl mx-auto px-6 flex flex-wrap items-center justify-between gap-3 text-xs text-mutedText">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-gilded"></span>
+        <span class="font-serif font-bold text-indigoInk">GEPT Oxford Club</span>
+        <span>— 全民英檢初級發音與分級題庫學習平台</span>
+      </div>
+      <div class="text-center font-medium text-mutedText">
+        © 2026 玩轉數位學習小站. 版權所有，未經授權請勿轉載。
+      </div>
+      <div class="flex items-center gap-4">
+        <span>客服 LINE：<a href="https://line.me/R/ti/p/@787ubyzm" target="_blank" rel="noopener noreferrer" class="font-bold text-jade hover:underline">@787ubyzm</a></span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ==================== 手機版固定底部導覽列 ==================== -->
+  <nav id="mobile-nav-menu" class="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md border-t border-[#D8E0EB] shadow-[0_-4px_20px_rgba(27,54,93,0.08)] flex justify-around items-center px-1 pt-1.5 pb-[calc(0.4rem+env(safe-area-inset-bottom))]" aria-label="手機主導覽"></nav>
+
+  <!-- ==================== 全域系統提示框 Toast ==================== -->
+  <div id="global-toast" role="status" aria-live="polite" class="hidden fixed top-20 inset-x-0 mx-auto z-[200] w-[calc(100%-2rem)] max-w-lg bg-indigoInk text-white px-5 py-3.5 rounded-2xl shadow-2xl border-2 border-amber-300/80 flex items-center gap-3 transition-all cursor-pointer">
+    <i id="global-toast-icon" class="fa-solid fa-circle-info text-amber-300 text-lg shrink-0"></i>
+    <span id="global-toast-msg" class="text-sm sm:text-base font-black leading-snug flex-1"></span>
+    <span class="text-white/70 hover:text-white text-xs font-bold shrink-0" aria-hidden="true"><i class="fa-solid fa-xmark"></i></span>
+  </div>
+
+  <!-- 核心全域狀態管理 -->
+  <script src="./js/userStore.js?v=20261210a"></script>
+  <script>
+    (() => {
+      let toastTimer = null;
+      const TOAST_BASE = "fixed top-20 inset-x-0 mx-auto z-[200] w-[calc(100%-2rem)] max-w-lg px-5 py-3.5 rounded-2xl shadow-2xl border-2 flex items-center gap-3 transition-all cursor-pointer animate-fade-in";
+      const toastBoxEl = document.getElementById("global-toast");
+      if (toastBoxEl) {
+        toastBoxEl.addEventListener("click", () => {
+          toastBoxEl.classList.add("hidden");
+          clearTimeout(toastTimer);
+        });
+      }
+      window.showToast = (message, type = "info") => {
+        const box = document.getElementById("global-toast");
+        const msgEl = document.getElementById("global-toast-msg");
+        const iconEl = document.getElementById("global-toast-icon");
+        if (!box || !msgEl) return;
+        msgEl.textContent = String(message || "");
+        let toneCls = "bg-indigoInk text-white border-amber-300/80";
+        let iconCls = "fa-solid fa-circle-info text-amber-300 text-lg shrink-0";
+        if (type === "success") {
+          toneCls = "bg-emerald-700 text-white border-emerald-300";
+          iconCls = "fa-solid fa-circle-check text-emerald-200 text-lg shrink-0";
+        } else if (type === "error") {
+          toneCls = "bg-cinnabar text-white border-rose-200";
+          iconCls = "fa-solid fa-circle-exclamation text-rose-100 text-lg shrink-0";
+        } else if (type === "warn") {
+          toneCls = "bg-amber-600 text-white border-amber-200";
+          iconCls = "fa-solid fa-triangle-exclamation text-amber-100 text-lg shrink-0";
+        }
+        box.className = `${TOAST_BASE} ${toneCls}`;
+        if (iconEl) iconEl.className = iconCls;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => box.classList.add("hidden"), 3800);
+      };
+
+      const DEFAULT_AVATAR_IMG = "./assets/img/oxford/mascot-corgi.jpg";
+      function normalizeAvatarUrl(rawUrl) {
+        const url = String(rawUrl || "").trim();
+        if (!url) return "";
+        const m = url.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/raw\/(.+)$/i);
+        return m ? `https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}` : url;
+      }
+
+      function applyTopBarValues(payload = {}) {
+        const idEl = document.getElementById("top-bind-id");
+        const avatarLabelEl = document.getElementById("top-avatar-label");
+        const popNameEl = document.getElementById("popover-user-name");
+        const topAvImg = document.getElementById("top-avatar-img");
+        const popAvImg = document.getElementById("popover-avatar-img");
+        const ptsEl = document.getElementById("top-bind-points");
+        const uniqueCardsEl = document.getElementById("top-bind-cards");
+        const totalCardsEl = document.getElementById("top-bind-card-copies");
+        const practiceEl = document.getElementById("top-bind-practice");
+
+        if (payload.id !== undefined && idEl) idEl.textContent = String(payload.id || "50TEST");
+        if (payload.displayName !== undefined) {
+          const cleanName = String(payload.displayName || payload.id || "試用學員").trim() || "試用學員";
+          if (avatarLabelEl) avatarLabelEl.textContent = cleanName;
+          if (popNameEl) popNameEl.textContent = cleanName;
+        }
+        if (payload.avatarUrl !== undefined) {
+          const nextSrc = normalizeAvatarUrl(payload.avatarUrl) || DEFAULT_AVATAR_IMG;
+          [topAvImg, popAvImg].forEach((img) => {
+            if (!img) return;
+            if (img.getAttribute("src") !== nextSrc) {
+              delete img.dataset.fb;
+              img.setAttribute("src", nextSrc);
             }
+          });
+        }
+        if (payload.points !== undefined && ptsEl) ptsEl.textContent = String(Number(payload.points ?? 0));
+        if (payload.uniqueCards !== undefined && uniqueCardsEl) uniqueCardsEl.textContent = String(Number(payload.uniqueCards ?? 0));
+        if (payload.totalCards !== undefined && totalCardsEl) totalCardsEl.textContent = String(Number(payload.totalCards ?? 0));
+        if (payload.practiceCount !== undefined && practiceEl) practiceEl.textContent = String(Number(payload.practiceCount ?? 0));
+      }
 
-            function syncFromUserStore() {
-                if (!window.UserStore) return;
-                const snap = UserStore.getState();
-                const p = snap.profile || {};
-                const cardsObj = p.cards || {};
-                const uniqueCards = Object.values(cardsObj).filter((n) => Number(n || 0) > 0).length;
-                const totalCards = Object.values(cardsObj).reduce((sum, n) => sum + Number(n || 0), 0);
-                const practiceCount = Number(p.practiceStats?.totalCount || 0);
+      function syncFontScaleButton(scale) {
+        const btn = document.getElementById("top-font-btn");
+        const label = document.getElementById("top-font-label");
+        const isLarge = scale === "large";
+        document.documentElement.dataset.fontScale = isLarge ? "large" : "standard";
+        if (!btn) return;
+        btn.setAttribute("aria-pressed", isLarge ? "true" : "false");
+        btn.className = isLarge
+          ? "flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-black transition-all cursor-pointer bg-amber-100 hover:bg-amber-200 border-amber-400 text-amber-950"
+          : "flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-paperDark hover:bg-slate-200 border-[#CFD9E7] text-indigoInk";
+        if (label) label.textContent = isLarge ? "大字護眼" : "標準字";
+      }
 
-                applyTopBarValues({
-                    id: snap.userId || "50TEST",
-                    points: Number(p.points ?? 0),
-                    uniqueCards,
-                    totalCards,
-                    practiceCount
-                });
-                UserStore.refreshDOM();
-                if (window.AccessGate && typeof window.AccessGate.syncAuthHeaderButton === "function") {
-                    window.AccessGate.syncAuthHeaderButton();
-                }
-            }
+      function syncAccentButton() {
+        const label = document.getElementById("top-accent-label");
+        const acc = window.EnglishSpeech?.getAccent?.() || localStorage.getItem("gept_speech_accent") || "en-US";
+        if (label) label.textContent = acc === "en-GB" ? "英式 UK" : "美式 US";
 
-            window.__setTopBarStatus = applyTopBarValues;
-            window.forceSyncHeaderFromStore = syncFromUserStore;
+        const rateLabel = document.getElementById("top-rate-label");
+        const curRate = window.EnglishSpeech?.getRate?.() ?? Number(localStorage.getItem("gept_speech_rate_num") || 1.1);
+        if (rateLabel) rateLabel.textContent = `${Number(curRate || 1.1).toFixed(1)}x`;
 
-            if (window.UserStore) {
-                UserStore.subscribe((eventName, snapshot) => {
-                    syncFromUserStore();
-                    if (
-                        typeof window.applyTheme === "function" &&
-                        ["init", "theme:updated", "profile:synced", "user:switched"].includes(eventName)
-                    ) {
-                        window.applyTheme(snapshot?.profile?.theme || UserStore.getTheme(), document);
-                    }
-                });
-            }
+        const autoLabel = document.getElementById("top-autospeak-label");
+        const autoOn = window.EnglishSpeech?.getAutoSpeakDefault?.() ?? (localStorage.getItem("gept_speech_auto_default") !== "0");
+        if (autoLabel) {
+          autoLabel.textContent = autoOn ? "開啟" : "關閉";
+          autoLabel.className = autoOn
+            ? "px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-[11px] font-black text-jade"
+            : "px-2 py-0.5 rounded-full bg-slate-100 border border-slate-300 text-[11px] font-black text-mutedText";
+        }
+      }
 
-            if (document.readyState === "loading") {
-                document.addEventListener("DOMContentLoaded", syncFromUserStore);
-            } else {
-                syncFromUserStore();
-            }
-        })();
-    </script>
+      function syncFromUserStore() {
+        if (!window.UserStore) return;
+        const snap = UserStore.getState();
+        const p = snap.profile || {};
+        const cardsObj = p.cards || {};
+        const uniqueCards = Object.values(cardsObj).filter((n) => Number(n || 0) > 0).length;
+        const totalCards = Object.values(cardsObj).reduce((sum, n) => sum + Number(n || 0), 0);
+        const practiceCount = Number(p.practiceStats?.totalCount || 0);
+        const uid = snap.userId || "50TEST";
+        const displayName = String(p.name || "").trim() || (uid === "50TEST" ? "試用學員" : uid);
 
-    <script type="module" src="./assets/js/router.js"></script>
+        applyTopBarValues({
+          id: uid,
+          displayName,
+          avatarUrl: p.avatarUrl || p.avatar || "",
+          points: Number(p.points ?? 0),
+          uniqueCards,
+          totalCards,
+          practiceCount
+        });
+        syncFontScaleButton(UserStore.getFontScale?.() || "standard");
+        syncAccentButton();
+        UserStore.refreshDOM();
+        window.AccessGate?.syncAuthHeaderButton?.();
+      }
+
+      window.__setTopBarStatus = applyTopBarValues;
+      window.forceSyncHeaderFromStore = syncFromUserStore;
+
+      const avatarMenuBtn = document.getElementById("avatar-menu-btn");
+      const avatarPopover = document.getElementById("avatar-popover");
+      const closeAvatarPopover = () => {
+        if (avatarPopover) avatarPopover.classList.add("hidden");
+        if (avatarMenuBtn) avatarMenuBtn.setAttribute("aria-expanded", "false");
+      };
+      if (avatarMenuBtn && avatarPopover) {
+        avatarMenuBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const willOpen = avatarPopover.classList.contains("hidden");
+          avatarPopover.classList.toggle("hidden", !willOpen);
+          avatarMenuBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+          syncAccentButton();
+        });
+        avatarPopover.addEventListener("click", (e) => e.stopPropagation());
+        document.addEventListener("click", closeAvatarPopover);
+        document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAvatarPopover(); });
+      }
+
+      const fontBtn = document.getElementById("top-font-btn");
+      if (fontBtn) {
+        fontBtn.addEventListener("click", () => {
+          const cur = window.UserStore?.getFontScale?.() || (document.documentElement.dataset.fontScale === "large" ? "large" : "standard");
+          const next = cur === "large" ? "standard" : "large";
+          syncFontScaleButton(next);
+          if (window.UserStore?.setFontScale) window.UserStore.setFontScale(next);
+          else try { localStorage.setItem("boshen_font_scale", next); } catch {}
+          window.SoundFX?.playTap?.();
+        });
+      }
+
+      const accentBtn = document.getElementById("top-accent-btn");
+      if (accentBtn) {
+        accentBtn.addEventListener("click", () => {
+          const cur = window.EnglishSpeech?.getAccent?.() || localStorage.getItem("gept_speech_accent") || "en-US";
+          const next = cur === "en-GB" ? "en-US" : "en-GB";
+          if (window.EnglishSpeech?.setAccent) window.EnglishSpeech.setAccent(next);
+          else try { localStorage.setItem("gept_speech_accent", next); } catch {}
+          syncAccentButton();
+          window.showToast?.(next === "en-GB" ? "已切換為英式發音 (en-GB)" : "已切換為美式發音 (en-US)", "info");
+          window.EnglishSpeech?.speak?.("Hello! Welcome to GEPT Oxford Club.", { accent: next, userInitiated: true });
+        });
+      }
+
+      const stepGlobalRate = (delta) => {
+        const cur = window.EnglishSpeech?.getRate?.() ?? Number(localStorage.getItem("gept_speech_rate_num") || 1.1);
+        const next = Math.min(1.3, Math.max(0.7, Math.round((Number(cur || 1.1) + delta) * 10) / 10));
+        if (window.EnglishSpeech?.setRate) window.EnglishSpeech.setRate(next);
+        else try { localStorage.setItem("gept_speech_rate_num", String(next)); } catch {}
+        syncAccentButton();
+        window.SoundFX?.playTap?.();
+        window.EnglishSpeech?.speak?.("Practice makes perfect.", { rate: next, userInitiated: true });
+      };
+      document.getElementById("top-rate-down")?.addEventListener("click", () => stepGlobalRate(-0.1));
+      document.getElementById("top-rate-up")?.addEventListener("click", () => stepGlobalRate(0.1));
+
+      const autoSpeakBtn = document.getElementById("top-autospeak-btn");
+      if (autoSpeakBtn) {
+        autoSpeakBtn.addEventListener("click", () => {
+          const cur = window.EnglishSpeech?.getAutoSpeakDefault?.() ?? (localStorage.getItem("gept_speech_auto_default") !== "0");
+          const next = !cur;
+          if (window.EnglishSpeech?.setAutoSpeakDefault) window.EnglishSpeech.setAutoSpeakDefault(next);
+          else try { localStorage.setItem("gept_speech_auto_default", next ? "1" : "0"); } catch {}
+          syncAccentButton();
+          window.SoundFX?.playTap?.();
+          window.showToast?.(next ? "已開啟測驗預設發音" : "已關閉測驗預設發音（仍可手動點喇叭朗讀）", "info");
+        });
+      }
+
+      const brandBtn = document.getElementById("brand-home-btn");
+      if (brandBtn) {
+        brandBtn.addEventListener("click", () => {
+          closeAvatarPopover();
+          window.location.hash = "home";
+        });
+      }
+
+      if (window.UserStore) {
+        UserStore.subscribe((eventName, snapshot) => {
+          syncFromUserStore();
+          if (typeof window.applyTheme === "function" && ["init", "theme:updated", "profile:synced", "user:switched"].includes(eventName)) {
+            window.applyTheme(snapshot?.profile?.theme || UserStore.getTheme(), document);
+          }
+        });
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", syncFromUserStore);
+      } else {
+        syncFromUserStore();
+      }
+    })();
+  </script>
+
+  <script type="module" src="./assets/js/router.js?v=20261210d"></script>
 </body>
 </html>

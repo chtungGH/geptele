@@ -1,698 +1,980 @@
-// assets/js/accessGate.js
-// 系統總管制：序號開通驗證（status === "啟用"）、同 ID 同時在線裝置上限（maxdevice）、
-// 免序號試用版（50TEST：50 單字 + 2 篇 elem1 閱讀）與 LINE 官方客服入口（@787ubyzm）
+﻿// assets/js/accessGate.js
+// 玩轉 GEPT 英語學院總管制（移植 CHTidoms-local 強化引擎，100% 向下相容既有 GEPT 序號）：
+// - Firebase 伺服器校時 (/.info/serverTimeOffset) ＋ 到期日 expireDate 即時監控（無截止日則永久有效）
+// - 同 ID 同時在線裝置上限（maxdevice）＋ RTDB Transaction 原子搶占席次 ＋ 45s 心跳 ＋ onDisconnect 自動清除
+// - 免序號試用模式（50TEST：前 50 個核心單字 ＋ 2 篇 elem1 閱讀測驗）
+// - LINE 官方客服入口（@787ubyzm）
 
-import "https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js";
-import "https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js";
-
-const DB_URL = "https://chtreadingcompre-default-rtdb.firebaseio.com/";
-export const TRIAL_LICENSE_ID = "50TEST";
-export const LINE_SUPPORT_ID = "@787ubyzm";
-export const LINE_SUPPORT_URL = "https://line.me/R/ti/p/@787ubyzm";
+import {
+  getFirebaseDb,
+  TRIAL_LICENSE_ID,
+  LINE_SUPPORT_ID,
+  LINE_SUPPORT_URL,
+  escapeHtml
+} from "./firebaseConfig.js?v=20261210d";
 
 const AUTH_STATE_KEY = "boshen_auth_gate_state";
 const DEVICE_ID_KEY = "boshen_device_id";
-const HEARTBEAT_INTERVAL_MS = 30 * 1000;
-const SESSION_TTL_MS = 90 * 1000;
+const HEARTBEAT_INTERVAL_MS = 45 * 1000;
+const SESSION_TTL_MS = 180 * 1000;
+const TAIPEI_OFFSET_MS = 8 * 60 * 60 * 1000;
 
-let dbInstance = null;
 let currentMode = "trial"; // "licensed" | "trial"
 let activeLicensedId = null;
+let activeExpireDate = "";
+let activeMaxDevices = 2;
+let activeJoinedAt = 0;
+let serverTimeOffsetMs = 0;
+let serverOffsetReady = false;
+let serverOffsetRef = null;
+let serverOffsetHandler = null;
 let heartbeatTimer = null;
 let connectedRef = null;
 let connectedHandler = null;
 let statusWatchRef = null;
 let statusWatchHandler = null;
-let selfSessionRef = null;
-let selfSessionHandler = null;
+let expireWatchRef = null;
+let expireWatchHandler = null;
+let maxDeviceWatchRef = null;
+let maxDeviceWatchHandler = null;
+let sessionsWatchRef = null;
+let sessionsWatchHandler = null;
+let visibilityHandler = null;
 let isExplicitLogout = false;
-let initialized = false;
+let activeGateResolve = null;
 
-function getDb() {
-    if (dbInstance) return dbInstance;
-    if (!firebase.apps.length) {
-        firebase.initializeApp({ databaseURL: DB_URL });
+export { TRIAL_LICENSE_ID, LINE_SUPPORT_ID, LINE_SUPPORT_URL };
+
+export function normalizeExpireDate(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  const m = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+  if (!m) return "";
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (y < 2000 || mo < 1 || mo > 12 || d < 1 || d > 31) return "";
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+export function formatTaipeiDateStr(ms = Date.now()) {
+  const dt = new Date(Number(ms || Date.now()) + TAIPEI_OFFSET_MS);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function attachServerOffsetWatcher(db) {
+  if (!db || serverOffsetRef) return;
+  try {
+    serverOffsetRef = db.ref(".info/serverTimeOffset");
+    serverOffsetHandler = (snap) => {
+      const val = Number(snap.val());
+      if (Number.isFinite(val)) {
+        serverTimeOffsetMs = val;
+        serverOffsetReady = true;
+      }
+    };
+    serverOffsetRef.on("value", serverOffsetHandler);
+  } catch {}
+}
+
+function getServerNowMsSync() {
+  return Date.now() + (Number.isFinite(serverTimeOffsetMs) ? serverTimeOffsetMs : 0);
+}
+
+async function getServerNowMs(db) {
+  if (!db) return Date.now();
+  attachServerOffsetWatcher(db);
+  if (serverOffsetReady) return getServerNowMsSync();
+  try {
+    const snap = await Promise.race([
+      db.ref(".info/serverTimeOffset").once("value"),
+      new Promise((resolve) => setTimeout(() => resolve(null), 1500))
+    ]);
+    if (snap && snap.exists()) {
+      const val = Number(snap.val());
+      if (Number.isFinite(val)) {
+        serverTimeOffsetMs = val;
+        serverOffsetReady = true;
+      }
     }
-    dbInstance = firebase.database();
-    return dbInstance;
+  } catch {}
+  return getServerNowMsSync();
+}
+
+export function evaluateLicenseExpiry(rawExpireDate, nowMs = getServerNowMsSync()) {
+  const expireDate = normalizeExpireDate(rawExpireDate);
+  if (!expireDate) {
+    return {
+      hasExpiry: false,
+      expireDate: "",
+      todayTaipei: formatTaipeiDateStr(nowMs),
+      expired: false,
+      daysLeft: null
+    };
+  }
+  const todayTaipei = formatTaipeiDateStr(nowMs);
+  const [ey, em, ed] = expireDate.split("-").map(Number);
+  const [ty, tm, td] = todayTaipei.split("-").map(Number);
+  const expDayMs = Date.UTC(ey, em - 1, ed);
+  const todayDayMs = Date.UTC(ty, tm - 1, td);
+  const daysLeft = Math.round((expDayMs - todayDayMs) / (24 * 60 * 60 * 1000));
+  return {
+    hasExpiry: true,
+    expireDate,
+    todayTaipei,
+    expired: daysLeft < 0,
+    daysLeft
+  };
+}
+
+export function getLicenseExpiryInfo() {
+  if (isTrialMode()) {
+    return {
+      hasExpiry: false,
+      expireDate: "",
+      todayTaipei: formatTaipeiDateStr(getServerNowMsSync()),
+      expired: false,
+      daysLeft: null
+    };
+  }
+  const saved = getSavedAuthState();
+  const exp = activeExpireDate || saved?.expireDate || "";
+  return evaluateLicenseExpiry(exp, getServerNowMsSync());
 }
 
 export function getOrCreateDeviceId() {
-    try {
-        let id = localStorage.getItem(DEVICE_ID_KEY);
-        if (id && /^[a-zA-Z0-9_-]{8,64}$/.test(id)) return id;
-        const rand = Math.random().toString(36).slice(2, 10);
-        id = `dev_${Date.now().toString(36)}_${rand}`;
-        localStorage.setItem(DEVICE_ID_KEY, id);
-        return id;
-    } catch {
-        return `dev_mem_${Date.now().toString(36)}`;
-    }
+  try {
+    let id = localStorage.getItem(DEVICE_ID_KEY);
+    if (id && /^[a-zA-Z0-9_-]{8,64}$/.test(id)) return id;
+    const rand = Math.random().toString(36).slice(2, 10);
+    id = `dev_${Date.now().toString(36)}_${rand}`;
+    localStorage.setItem(DEVICE_ID_KEY, id);
+    return id;
+  } catch {
+    return `dev_mem_${Date.now().toString(36)}`;
+  }
 }
 
 function getDeviceLabel() {
-    const ua = navigator.userAgent || "";
-    let os = "裝置";
-    if (/iPhone|iPad|iPod/i.test(ua)) os = "iOS";
-    else if (/Android/i.test(ua)) os = "Android";
-    else if (/Windows/i.test(ua)) os = "Windows";
-    else if (/Mac OS X/i.test(ua)) os = "macOS";
-    else if (/Linux/i.test(ua)) os = "Linux";
+  const ua = navigator.userAgent || "";
+  let os = "裝置";
+  if (/iPhone|iPad|iPod/i.test(ua)) os = "iOS";
+  else if (/Android/i.test(ua)) os = "Android";
+  else if (/Windows/i.test(ua)) os = "Windows";
+  else if (/Mac OS X/i.test(ua)) os = "macOS";
+  else if (/Linux/i.test(ua)) os = "Linux";
 
-    let browser = "瀏覽器";
-    if (/Edg\//i.test(ua)) browser = "Edge";
-    else if (/Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browser = "Chrome";
-    else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = "Safari";
-    else if (/Firefox\//i.test(ua)) browser = "Firefox";
-
-    return `${os} / ${browser}`;
+  let browser = "瀏覽器";
+  if (/Edg\//i.test(ua)) browser = "Edge";
+  else if (/Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browser = "Chrome";
+  else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = "Safari";
+  else if (/Firefox\//i.test(ua)) browser = "Firefox";
+  return `${os} / ${browser}`;
 }
 
 export function getSavedAuthState() {
-    try {
-        const raw = localStorage.getItem(AUTH_STATE_KEY);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== "object") return null;
-        return parsed;
-    } catch {
-        return null;
-    }
+  try {
+    const raw = localStorage.getItem(AUTH_STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 function saveAuthState(nextObj) {
-    try {
-        localStorage.setItem(AUTH_STATE_KEY, JSON.stringify(nextObj));
-    } catch (err) {
-        console.warn("[AccessGate] saveAuthState failed:", err);
-    }
+  try {
+    localStorage.setItem(AUTH_STATE_KEY, JSON.stringify(nextObj));
+  } catch {}
 }
 
 function clearAuthState() {
-    try {
-        localStorage.removeItem(AUTH_STATE_KEY);
-    } catch {}
+  try {
+    localStorage.removeItem(AUTH_STATE_KEY);
+  } catch {}
 }
 
 export function isTrialMode() {
-    if (currentMode === "licensed" && activeLicensedId && activeLicensedId !== TRIAL_LICENSE_ID) {
-        return false;
-    }
-    const saved = getSavedAuthState();
-    if (saved?.confirmed && saved.mode === "licensed" && saved.licenseId && saved.licenseId !== TRIAL_LICENSE_ID) {
-        return false;
-    }
-    return true;
+  if (currentMode === "licensed" && activeLicensedId && activeLicensedId !== TRIAL_LICENSE_ID) {
+    return false;
+  }
+  const saved = getSavedAuthState();
+  if (saved?.confirmed && saved.mode === "licensed" && saved.licenseId && saved.licenseId !== TRIAL_LICENSE_ID) {
+    return false;
+  }
+  return true;
 }
 
 export function getAccessLimits() {
-    const trial = isTrialMode();
+  const trial = isTrialMode();
+  return {
+    isTrial: trial,
+    wordLimit: trial ? 50 : Infinity,
+    readingLimit: trial ? 2 : Infinity,
+    readingDifficulty: trial ? "elem1" : "all",
+    trialId: TRIAL_LICENSE_ID
+  };
+}
+
+function parseMaxDevices(raw) {
+  return Math.max(1, Math.floor(Number(raw) || 2));
+}
+
+function getActiveSessionsList(rawSessions, nowMs) {
+  if (!rawSessions || typeof rawSessions !== "object") return [];
+  const list = [];
+  Object.keys(rawSessions).forEach((devId) => {
+    const item = rawSessions[devId];
+    if (!item || typeof item !== "object") return;
+    const lastSeen = Number(item.lastSeen || 0);
+    if (!lastSeen || nowMs - lastSeen > SESSION_TTL_MS) return;
+    list.push({
+      deviceId: devId,
+      deviceInfo: String(item.deviceInfo || "其他裝置"),
+      joinedAt: Number(item.joinedAt || lastSeen || nowMs),
+      lastSeen
+    });
+  });
+  list.sort((a, b) => (a.joinedAt - b.joinedAt) || a.deviceId.localeCompare(b.deviceId));
+  return list;
+}
+
+async function claimActiveSessionFallback(db, licenseId, deviceId, maxDevices, preferredJoinedAt = 0, initialSessions = null) {
+  const nowMs = getServerNowMsSync();
+  const devLabel = getDeviceLabel();
+  let sessions = initialSessions;
+
+  if (!sessions || typeof sessions !== "object") {
+    const snap = await db.ref(`licenses/${licenseId}/activeSessions`).once("value");
+    sessions = snap.exists() && snap.val() && typeof snap.val() === "object" ? snap.val() : {};
+  }
+
+  const staleCleanup = {};
+  const otherActiveDevices = [];
+  let prevJoinedAt = 0;
+
+  Object.keys(sessions).forEach((devId) => {
+    const item = sessions[devId];
+    if (!item || typeof item !== "object") {
+      staleCleanup[devId] = null;
+      return;
+    }
+    const lastSeen = Number(item.lastSeen || 0);
+    if (!lastSeen || nowMs - lastSeen > SESSION_TTL_MS) {
+      staleCleanup[devId] = null;
+      return;
+    }
+    if (devId === deviceId) {
+      prevJoinedAt = Number(item.joinedAt || lastSeen || 0);
+      return;
+    }
+    otherActiveDevices.push({
+      deviceId: devId,
+      deviceInfo: String(item.deviceInfo || "其他裝置"),
+      joinedAt: Number(item.joinedAt || lastSeen || nowMs),
+      lastSeen
+    });
+  });
+
+  if (Object.keys(staleCleanup).length > 0) {
+    await db.ref(`licenses/${licenseId}/activeSessions`).update(staleCleanup).catch(() => {});
+  }
+
+  if (otherActiveDevices.length >= maxDevices) {
+    return { ok: false, otherActiveDevices };
+  }
+
+  const joinedAt = Number(prevJoinedAt || preferredJoinedAt || nowMs);
+  const sessionRef = db.ref(`licenses/${licenseId}/activeSessions/${deviceId}`);
+  await sessionRef.onDisconnect().remove().catch(() => {});
+  await sessionRef.set({
+    deviceId,
+    deviceInfo: devLabel,
+    joinedAt,
+    lastSeen: nowMs
+  });
+
+  return { ok: true, joinedAt };
+}
+
+async function claimActiveSessionAtomic(db, licenseId, deviceId, maxDevices, preferredJoinedAt = 0, initialSessions = null) {
+  const sessionsRef = db.ref(`licenses/${licenseId}/activeSessions`);
+  const devLabel = getDeviceLabel();
+  let blockedList = [];
+
+  try {
+    const txRes = await sessionsRef.transaction((currentData) => {
+      const nowMs = getServerNowMsSync();
+      const cleaned = {};
+      const others = [];
+      const src = currentData && typeof currentData === "object" ? currentData : {};
+
+      Object.keys(src).forEach((devId) => {
+        const item = src[devId];
+        if (!item || typeof item !== "object") return;
+        const lastSeen = Number(item.lastSeen || 0);
+        if (!lastSeen || nowMs - lastSeen > SESSION_TTL_MS) return;
+        cleaned[devId] = item;
+        if (devId !== deviceId) {
+          others.push({
+            deviceId: devId,
+            deviceInfo: String(item.deviceInfo || "其他裝置"),
+            joinedAt: Number(item.joinedAt || lastSeen || nowMs)
+          });
+        }
+      });
+
+      if (others.length >= maxDevices) {
+        blockedList = others;
+        return;
+      }
+
+      const prevSelf = cleaned[deviceId];
+      const joinedAt = Number(prevSelf?.joinedAt || preferredJoinedAt || nowMs);
+      cleaned[deviceId] = {
+        deviceId,
+        deviceInfo: devLabel,
+        joinedAt,
+        lastSeen: nowMs
+      };
+      return cleaned;
+    });
+
+    if (!txRes.committed) {
+      const snapSessions = txRes.snapshot?.val?.() || {};
+      const nowMs = getServerNowMsSync();
+      const activeOthers = getActiveSessionsList(snapSessions, nowMs).filter((d) => d.deviceId !== deviceId);
+      const displayList = activeOthers.length > 0 ? activeOthers : blockedList;
+      return { ok: false, otherActiveDevices: displayList };
+    }
+
+    const finalSelf = txRes.snapshot?.val?.()?.[deviceId];
     return {
-        isTrial: trial,
-        wordLimit: trial ? 50 : Infinity,
-        readingLimit: trial ? 2 : Infinity,
-        readingDifficulty: trial ? "elem1" : null,
-        trialId: TRIAL_LICENSE_ID
+      ok: true,
+      joinedAt: Number(finalSelf?.joinedAt || preferredJoinedAt || getServerNowMsSync())
     };
+  } catch (txErr) {
+    console.warn("[AccessGate] 原子交易寫入受限，自動降級為單裝置節點登記:", txErr?.code || txErr?.message || txErr);
+    return claimActiveSessionFallback(db, licenseId, deviceId, maxDevices, preferredJoinedAt, initialSessions);
+  }
 }
 
 function stopSessionKeepAlive() {
-    if (heartbeatTimer) {
-        clearInterval(heartbeatTimer);
-        heartbeatTimer = null;
-    }
-    if (connectedRef && connectedHandler) {
-        connectedRef.off("value", connectedHandler);
-        connectedRef = null;
-        connectedHandler = null;
-    }
-    if (statusWatchRef && statusWatchHandler) {
-        statusWatchRef.off("value", statusWatchHandler);
-        statusWatchRef = null;
-        statusWatchHandler = null;
-    }
-    if (selfSessionRef && selfSessionHandler) {
-        selfSessionRef.off("value", selfSessionHandler);
-        selfSessionRef = null;
-        selfSessionHandler = null;
-    }
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+  if (connectedRef && connectedHandler) {
+    connectedRef.off("value", connectedHandler);
+    connectedRef = null;
+    connectedHandler = null;
+  }
+  if (statusWatchRef && statusWatchHandler) {
+    statusWatchRef.off("value", statusWatchHandler);
+    statusWatchRef = null;
+    statusWatchHandler = null;
+  }
+  if (expireWatchRef && expireWatchHandler) {
+    expireWatchRef.off("value", expireWatchHandler);
+    expireWatchRef = null;
+    expireWatchHandler = null;
+  }
+  if (maxDeviceWatchRef && maxDeviceWatchHandler) {
+    maxDeviceWatchRef.off("value", maxDeviceWatchHandler);
+    maxDeviceWatchRef = null;
+    maxDeviceWatchHandler = null;
+  }
+  if (sessionsWatchRef && sessionsWatchHandler) {
+    sessionsWatchRef.off("value", sessionsWatchHandler);
+    sessionsWatchRef = null;
+    sessionsWatchHandler = null;
+  }
+  if (visibilityHandler && typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", visibilityHandler);
+    visibilityHandler = null;
+  }
 }
 
 function startSessionKeepAlive(licenseId, deviceId) {
-    stopSessionKeepAlive();
-    const db = getDb();
-    const sessionRef = db.ref(`licenses/${licenseId}/activeSessions/${deviceId}`);
-    const payload = () => ({
-        deviceId,
-        deviceInfo: getDeviceLabel(),
-        lastSeen: Date.now()
-    });
+  stopSessionKeepAlive();
+  const db = getFirebaseDb();
+  if (!db) return;
+  attachServerOffsetWatcher(db);
 
-    // 1. 監聽 Firebase 連線狀態，重連後自動補註冊 onDisconnect 與在線紀錄
-    connectedRef = db.ref(".info/connected");
-    connectedHandler = (snap) => {
-        if (snap.val() === true && activeLicensedId === licenseId && !isExplicitLogout) {
-            sessionRef.onDisconnect().remove().catch(() => {});
-            sessionRef.update(payload()).catch(() => {});
-        }
-    };
-    connectedRef.on("value", connectedHandler);
+  let isReclaiming = false;
+  let isKickingSelf = false;
 
-    // 2. 同設備若有多分頁且其中一個分頁關閉觸發 onDisconnect，仍開著的分頁自動補回在線狀態
-    selfSessionRef = sessionRef;
-    selfSessionHandler = (snap) => {
-        if (!snap.exists() && activeLicensedId === licenseId && !isExplicitLogout) {
-            sessionRef.onDisconnect().remove().catch(() => {});
-            sessionRef.set({ ...payload(), joinedAt: Date.now() }).catch(() => {});
-        }
-    };
-    selfSessionRef.on("value", selfSessionHandler);
-
-    // 3. 每 30 秒更新心跳時間戳，供逾時清除機制判定
-    heartbeatTimer = setInterval(() => {
-        if (activeLicensedId === licenseId && !isExplicitLogout) {
-            sessionRef.update({ lastSeen: Date.now() }).catch(() => {});
-        }
-    }, HEARTBEAT_INTERVAL_MS);
-
-    // 4. 即時監控序號狀態：若後台改為非「啟用」，立即登出並返回閘道
-    statusWatchRef = db.ref(`licenses/${licenseId}/status`);
-    statusWatchHandler = (snap) => {
-        if (activeLicensedId !== licenseId || isExplicitLogout) return;
-        const st = String(snap.val() || "").trim();
-        if (st !== "啟用") {
-            logoutSession({
-                showGate: true,
-                notice: `序號「${licenseId}」已變更為「${st || "未啟用"}」，請聯繫 LINE 客服 ${LINE_SUPPORT_ID}。`
-            });
-        }
-    };
-    statusWatchRef.on("value", statusWatchHandler);
-}
-
-export async function verifyAndLoginLicense(rawLicenseId) {
-    const cleanId = String(rawLicenseId || "")
-        .trim()
-        .toUpperCase()
-        .replace(/[.#$\[\]\/]/g, "_");
-
-    if (!cleanId) {
-        return { ok: false, message: "請輸入授權序號（ID）。" };
+  const checkExpiryAndKick = (expVal) => {
+    if (activeLicensedId !== licenseId || isExplicitLogout || isKickingSelf) return false;
+    const info = evaluateLicenseExpiry(expVal, getServerNowMsSync());
+    if (info.expired) {
+      isKickingSelf = true;
+      logoutSession({
+        showGate: true,
+        notice: `序號「${licenseId}」已於 ${info.expireDate} 到期停用，如需續約請聯繫 LINE 客服 ${LINE_SUPPORT_ID}。`
+      });
+      return true;
     }
+    return false;
+  };
 
-    // 避免透過輸入 50TEST 繞過試用版 50 字／2 篇閱讀限制
-    if (cleanId === TRIAL_LICENSE_ID) {
-        await enterTrialMode();
-        return { ok: true, mode: "trial", licenseId: TRIAL_LICENSE_ID };
-    }
+  const kickDueToLimit = (noticeText) => {
+    if (activeLicensedId !== licenseId || isExplicitLogout || isKickingSelf) return;
+    isKickingSelf = true;
+    logoutSession({ showGate: true, notice: noticeText });
+  };
 
-    const db = getDb();
-    let licData = null;
+  const sessionRef = db.ref(`licenses/${licenseId}/activeSessions/${deviceId}`);
+  const sendHeartbeat = () => {
+    if (activeLicensedId !== licenseId || isExplicitLogout || isKickingSelf) return;
+    if (checkExpiryAndKick(activeExpireDate)) return;
+    const nowMs = getServerNowMsSync();
+    sessionRef.update({
+      deviceId,
+      deviceInfo: getDeviceLabel(),
+      joinedAt: activeJoinedAt || nowMs,
+      lastSeen: nowMs
+    }).catch(() => {});
+  };
 
+  const tryReclaimOrKick = async (reasonPrefix = "") => {
+    if (isReclaiming || activeLicensedId !== licenseId || isExplicitLogout || isKickingSelf) return;
+    isReclaiming = true;
     try {
-        const snap = await db.ref(`licenses/${cleanId}`).once("value");
-        if (!snap.exists()) {
-            return {
-                ok: false,
-                code: "NOT_FOUND",
-                message: `找不到授權序號「${cleanId}」，請確認是否輸入正確，或聯繫 LINE 客服 ${LINE_SUPPORT_ID}。`
-            };
-        }
-        licData = snap.val() || {};
-    } catch (err) {
-        console.error("[AccessGate] 驗證序號連線失敗:", err);
-        return {
-            ok: false,
-            code: "NETWORK_ERROR",
-            message: "無法連線至雲端驗證序號，請檢查網路後重試。"
-        };
+      const res = await claimActiveSessionAtomic(db, licenseId, deviceId, activeMaxDevices, activeJoinedAt);
+      if (activeLicensedId !== licenseId || isExplicitLogout || isKickingSelf) return;
+      if (res.ok) {
+        activeJoinedAt = res.joinedAt;
+        sessionRef.onDisconnect().remove().catch(() => {});
+      } else {
+        const listText = (res.otherActiveDevices || []).map((d) => d.deviceInfo).join("、") || "其他裝置";
+        kickDueToLimit(
+          `${reasonPrefix}序號「${licenseId}」已達同時在線裝置上限（${activeMaxDevices} 台），目前在線：${listText}。請先於其他裝置登出後再重新登入。`
+        );
+      }
+    } catch {}
+    finally {
+      isReclaiming = false;
+    }
+  };
+
+  connectedRef = db.ref(".info/connected");
+  connectedHandler = (snap) => {
+    if (snap.val() === true && activeLicensedId === licenseId && !isExplicitLogout && !isKickingSelf) {
+      sessionRef.onDisconnect().remove().catch(() => {});
+      tryReclaimOrKick("網路重連時偵測到");
+    }
+  };
+  connectedRef.on("value", connectedHandler);
+
+  sessionsWatchRef = db.ref(`licenses/${licenseId}/activeSessions`);
+  sessionsWatchHandler = (snap) => {
+    if (activeLicensedId !== licenseId || isExplicitLogout || isKickingSelf) return;
+    const raw = snap.val() || {};
+    const nowMs = getServerNowMsSync();
+    const activeList = getActiveSessionsList(raw, nowMs);
+    const hasSelf = activeList.some((d) => d.deviceId === deviceId);
+
+    if (!hasSelf) {
+      const otherActive = activeList.filter((d) => d.deviceId !== deviceId);
+      if (otherActive.length >= activeMaxDevices) {
+        const listText = otherActive.map((d) => d.deviceInfo).join("、");
+        kickDueToLimit(
+          `此裝置因閒置或斷線離線，且序號「${licenseId}」目前已有 ${activeMaxDevices} 台裝置在線（${listText}）。請先登出其他裝置後再重新登入。`
+        );
+      } else {
+        tryReclaimOrKick("");
+      }
+      return;
     }
 
-    const status = String(licData.status || "").trim();
-    if (status !== "啟用") {
-        return {
-            ok: false,
-            code: "INACTIVE",
-            message: `序號「${cleanId}」目前狀態為「${status || "未啟用"}」，須為「啟用」狀態方可登入。請聯繫 LINE 客服 ${LINE_SUPPORT_ID}。`
-        };
+    if (activeList.length > activeMaxDevices) {
+      const allowedIds = new Set(activeList.slice(0, activeMaxDevices).map((d) => d.deviceId));
+      if (!allowedIds.has(deviceId)) {
+        const winners = activeList.slice(0, activeMaxDevices).map((d) => d.deviceInfo).join("、");
+        kickDueToLimit(
+          `序號「${licenseId}」已達同時在線裝置上限（${activeMaxDevices} 台），系統已保留先登入的裝置（${winners}），請先於其他裝置登出後再試。`
+        );
+      }
     }
+  };
+  sessionsWatchRef.on("value", sessionsWatchHandler);
 
-    const rawMax = licData.maxdevice ?? licData.maxDevice ?? licData.maxDevices ?? 2;
-    const maxDevices = Math.max(1, Number(rawMax) || 2);
-    const myDeviceId = getOrCreateDeviceId();
-    const now = Date.now();
-    const sessions = licData.activeSessions || {};
-
-    const staleCleanup = {};
-    const otherActiveDevices = [];
-
-    Object.keys(sessions).forEach((devId) => {
-        const item = sessions[devId];
-        if (!item || typeof item !== "object") {
-            staleCleanup[devId] = null;
-            return;
-        }
-        const lastSeen = Number(item.lastSeen || item.joinedAt || 0);
-        if (!lastSeen || now - lastSeen > SESSION_TTL_MS) {
-            staleCleanup[devId] = null;
-            return;
-        }
-        if (devId !== myDeviceId) {
-            otherActiveDevices.push({
-                deviceId: devId,
-                deviceInfo: item.deviceInfo || "其他設備",
-                lastSeen
-            });
-        }
-    });
-
-    if (Object.keys(staleCleanup).length > 0) {
-        try {
-            await db.ref(`licenses/${cleanId}/activeSessions`).update(staleCleanup);
-        } catch (err) {
-            console.warn("[AccessGate] 清理過期連線紀錄失敗:", err);
-        }
+  maxDeviceWatchRef = db.ref(`licenses/${licenseId}/maxdevice`);
+  maxDeviceWatchHandler = (snap) => {
+    if (activeLicensedId !== licenseId || isExplicitLogout || isKickingSelf) return;
+    const val = snap.val();
+    if (val !== null && val !== undefined && String(val).trim() !== "") {
+      activeMaxDevices = parseMaxDevices(val);
     }
+  };
+  maxDeviceWatchRef.on("value", maxDeviceWatchHandler);
 
-    if (otherActiveDevices.length >= maxDevices) {
-        const listDesc = otherActiveDevices
-            .map((d, idx) => `${idx + 1}. ${d.deviceInfo}`)
-            .join("、");
-        return {
-            ok: false,
-            code: "MAX_DEVICES",
-            maxDevices,
-            activeCount: otherActiveDevices.length,
-            message: `此序號目前已達同時上線上限（${otherActiveDevices.length} / ${maxDevices} 台設備：${listDesc}）。請先在其他設備登出或關閉網頁後再試。`
-        };
+  heartbeatTimer = setInterval(() => {
+    sendHeartbeat();
+  }, HEARTBEAT_INTERVAL_MS);
+
+  if (typeof document !== "undefined") {
+    visibilityHandler = () => {
+      if (document.visibilityState === "visible" && activeLicensedId === licenseId && !isExplicitLogout && !isKickingSelf) {
+        tryReclaimOrKick("回到頁面時偵測到");
+      }
+    };
+    document.addEventListener("visibilitychange", visibilityHandler);
+  }
+
+  statusWatchRef = db.ref(`licenses/${licenseId}/status`);
+  statusWatchHandler = (snap) => {
+    if (activeLicensedId !== licenseId || isExplicitLogout || isKickingSelf) return;
+    const st = String(snap.val() || "").trim();
+    if (st && st !== "啟用") {
+      isKickingSelf = true;
+      logoutSession({
+        showGate: true,
+        notice: `序號「${licenseId}」狀態已變更為「${st}」，請聯繫 LINE 客服 ${LINE_SUPPORT_ID}。`
+      });
     }
+  };
+  statusWatchRef.on("value", statusWatchHandler);
 
-    // 通過驗證：若先前登入了別組序號，先釋放舊序號的裝置名額
-    if (activeLicensedId && activeLicensedId !== cleanId) {
-        await releaseCurrentDeviceSlot();
+  expireWatchRef = db.ref(`licenses/${licenseId}/expireDate`);
+  expireWatchHandler = (snap) => {
+    if (activeLicensedId !== licenseId || isExplicitLogout || isKickingSelf) return;
+    activeExpireDate = normalizeExpireDate(snap.val());
+    const saved = getSavedAuthState();
+    if (saved && saved.licenseId === licenseId) {
+      saveAuthState({ ...saved, expireDate: activeExpireDate });
     }
-
-    isExplicitLogout = false;
-    const sessionRef = db.ref(`licenses/${cleanId}/activeSessions/${myDeviceId}`);
-    try {
-        await sessionRef.onDisconnect().remove();
-        await sessionRef.set({
-            deviceId: myDeviceId,
-            deviceInfo: getDeviceLabel(),
-            joinedAt: now,
-            lastSeen: now
-        });
-    } catch (err) {
-        console.error("[AccessGate] 登記裝置在線狀態失敗:", err);
-        return {
-            ok: false,
-            code: "SESSION_WRITE_FAILED",
-            message: "登記在線設備失敗，請稍後再試。"
-        };
-    }
-
-    currentMode = "licensed";
-    activeLicensedId = cleanId;
-    saveAuthState({
-        confirmed: true,
-        mode: "licensed",
-        licenseId: cleanId,
-        loggedInAt: now
-    });
-
-    startSessionKeepAlive(cleanId, myDeviceId);
-
-    if (window.UserStore && typeof window.UserStore.switchUser === "function") {
-        await window.UserStore.switchUser(cleanId);
-    } else {
-        localStorage.setItem("boshen_active_user_id", cleanId);
-        localStorage.setItem("boshen_license_key", cleanId);
-    }
-
-    syncAuthHeaderButton();
-    return { ok: true, mode: "licensed", licenseId: cleanId, maxDevices };
-}
-
-async function releaseCurrentDeviceSlot() {
-    const prevId = activeLicensedId;
-    stopSessionKeepAlive();
-    activeLicensedId = null;
-
-    if (!prevId || prevId === TRIAL_LICENSE_ID) return;
-    try {
-        const db = getDb();
-        const myDeviceId = getOrCreateDeviceId();
-        const ref = db.ref(`licenses/${prevId}/activeSessions/${myDeviceId}`);
-        await ref.onDisconnect().cancel().catch(() => {});
-        await ref.remove();
-    } catch (err) {
-        console.warn("[AccessGate] 釋放裝置名額失敗:", err);
-    }
+    checkExpiryAndKick(activeExpireDate);
+  };
+  expireWatchRef.on("value", expireWatchHandler);
 }
 
 export async function enterTrialMode() {
-    isExplicitLogout = true;
-    await releaseCurrentDeviceSlot();
-    isExplicitLogout = false;
+  stopSessionKeepAlive();
+  isExplicitLogout = false;
+  currentMode = "trial";
+  activeLicensedId = null;
+  activeExpireDate = "";
+  activeMaxDevices = 2;
+  activeJoinedAt = 0;
 
-    currentMode = "trial";
-    activeLicensedId = null;
-    saveAuthState({
-        confirmed: true,
-        mode: "trial",
-        licenseId: TRIAL_LICENSE_ID,
-        loggedInAt: Date.now()
-    });
+  saveAuthState({
+    confirmed: true,
+    mode: "trial",
+    licenseId: TRIAL_LICENSE_ID,
+    updatedAt: Date.now()
+  });
 
-    if (window.UserStore && typeof window.UserStore.switchUser === "function") {
-        await window.UserStore.switchUser(TRIAL_LICENSE_ID);
-    } else {
-        localStorage.setItem("boshen_active_user_id", TRIAL_LICENSE_ID);
-        localStorage.setItem("boshen_license_key", TRIAL_LICENSE_ID);
+  if (window.UserStore) {
+    await window.UserStore.switchUser(TRIAL_LICENSE_ID);
+  }
+  syncAuthHeaderButton();
+  return { ok: true, mode: "trial", licenseId: TRIAL_LICENSE_ID };
+}
+
+export async function verifyAndLoginLicense(rawLicenseId) {
+  const cleanId = String(rawLicenseId || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[.#$\[\]\/]/g, "_");
+
+  if (!cleanId) {
+    return { ok: false, message: "請輸入授權序號（ID）。" };
+  }
+
+  if (cleanId === TRIAL_LICENSE_ID) {
+    return enterTrialMode();
+  }
+
+  const db = getFirebaseDb();
+  if (!db) {
+    return { ok: false, message: "無法連線至雲端驗證服務，請確認網路狀態或先使用試用模式。" };
+  }
+
+  let licData = null;
+  try {
+    const snap = await db.ref(`licenses/${cleanId}`).once("value");
+    if (!snap.exists()) {
+      return {
+        ok: false,
+        code: "NOT_FOUND",
+        message: `找不到授權序號「${cleanId}」，請確認是否輸入正確，或聯繫 LINE 客服 ${LINE_SUPPORT_ID}。`
+      };
     }
+    licData = snap.val() || {};
+  } catch (err) {
+    console.error("[AccessGate] 驗證序號連線失敗:", err);
+    return {
+      ok: false,
+      code: "NETWORK_ERROR",
+      message: "無法連線至雲端驗證服務，請檢查網路後重試。"
+    };
+  }
 
-    syncAuthHeaderButton();
-    return { ok: true, mode: "trial", licenseId: TRIAL_LICENSE_ID };
+  const status = String(licData.status || licData["狀況"] || "").trim();
+  if (status !== "啟用") {
+    return {
+      ok: false,
+      code: "INACTIVE",
+      message: `序號「${cleanId}」目前狀態為「${status || "未啟用"}」，須為「啟用」方可登入。請聯繫 LINE 客服 ${LINE_SUPPORT_ID}。`
+    };
+  }
+
+  const serverNowMs = await getServerNowMs(db);
+  const expiryInfo = evaluateLicenseExpiry(licData.expireDate ?? licData["截止日期"], serverNowMs);
+  if (expiryInfo.expired) {
+    return {
+      ok: false,
+      code: "EXPIRED",
+      expireDate: expiryInfo.expireDate,
+      message: `序號「${cleanId}」已於 ${expiryInfo.expireDate} 到期停用，如需續約請聯繫 LINE 客服 ${LINE_SUPPORT_ID}。`
+    };
+  }
+
+  const rawMax = licData.maxdevice ?? licData.maxDevice ?? licData["允許裝置數"] ?? 2;
+  const maxDevices = parseMaxDevices(rawMax);
+  const myDeviceId = getOrCreateDeviceId();
+
+  let claimRes = null;
+  try {
+    claimRes = await claimActiveSessionAtomic(db, cleanId, myDeviceId, maxDevices, 0, licData.activeSessions || null);
+  } catch (err) {
+    console.error("[AccessGate] 驗證在線裝置數失敗:", err);
+    return {
+      ok: false,
+      code: "NETWORK_ERROR",
+      message: `無法完成裝置數量驗證（${err?.code || err?.message || "連線異常"}），請檢查網路狀態或 Firebase 寫入權限後重試。`
+    };
+  }
+
+  if (!claimRes.ok) {
+    const listText = (claimRes.otherActiveDevices || []).map((d) => d.deviceInfo).join("、") || "其他裝置";
+    return {
+      ok: false,
+      code: "MAX_DEVICES",
+      message: `序號「${cleanId}」已達同時在線裝置上限（${maxDevices} 台），目前在線：${listText}。請先於其他裝置登出後再試。`
+    };
+  }
+
+  isExplicitLogout = false;
+  currentMode = "licensed";
+  activeLicensedId = cleanId;
+  activeExpireDate = expiryInfo.expireDate;
+  activeMaxDevices = maxDevices;
+  activeJoinedAt = claimRes.joinedAt || serverNowMs;
+
+  db.ref(`licenses/${cleanId}/activeSessions/${myDeviceId}`).onDisconnect().remove().catch(() => {});
+  startSessionKeepAlive(cleanId, myDeviceId);
+
+  saveAuthState({
+    confirmed: true,
+    mode: "licensed",
+    licenseId: cleanId,
+    expireDate: expiryInfo.expireDate,
+    updatedAt: serverNowMs
+  });
+
+  if (window.UserStore) {
+    await window.UserStore.initFirebase({ compatDb: db });
+    await window.UserStore.switchUser(cleanId);
+  }
+
+  syncAuthHeaderButton();
+  return { ok: true, mode: "licensed", licenseId: cleanId };
 }
 
 export async function logoutSession({ showGate = true, notice = "" } = {}) {
-    isExplicitLogout = true;
-    await releaseCurrentDeviceSlot();
-    clearAuthState();
-    currentMode = "trial";
+  const prevId = activeLicensedId;
+  const devId = getOrCreateDeviceId();
+  isExplicitLogout = true;
+  stopSessionKeepAlive();
 
-    if (window.UserStore && typeof window.UserStore.switchUser === "function") {
-        await window.UserStore.switchUser(TRIAL_LICENSE_ID);
+  if (prevId && prevId !== TRIAL_LICENSE_ID) {
+    const db = getFirebaseDb();
+    if (db) {
+      await db.ref(`licenses/${prevId}/activeSessions/${devId}`).remove().catch(() => {});
     }
+  }
 
-    syncAuthHeaderButton();
+  currentMode = "trial";
+  activeLicensedId = null;
+  activeExpireDate = "";
+  activeMaxDevices = 2;
+  activeJoinedAt = 0;
+  clearAuthState();
+  syncAuthHeaderButton();
 
-    if (showGate) {
-        await openAccessGateOverlay({
-            dismissible: false,
-            initialError: notice
-        });
-        if (typeof window.reloadCurrentModule === "function") {
-            window.reloadCurrentModule();
-        }
+  if (showGate) {
+    await openUpgradeGate({ notice, forceRequireAction: true });
+    if (typeof window.reloadCurrentModule === "function") {
+      window.reloadCurrentModule();
     }
+  }
 }
 
 export function syncAuthHeaderButton() {
-    const btn = document.getElementById("top-auth-action-btn");
-    const idEl = document.getElementById("top-bind-id");
-    if (!btn) return;
+  const btn = document.getElementById("top-auth-action-btn");
+  const pill = document.getElementById("header-mode-pill");
+  const trial = isTrialMode();
+
+  if (pill) {
+    if (trial) {
+      pill.textContent = "50 字試用模式";
+      pill.className = "text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300";
+    } else {
+      pill.textContent = "正式授權版";
+      pill.className = "text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300";
+    }
+  }
+
+  if (btn) {
+    const closeAvatarPopover = () => {
+      const pop = document.getElementById("avatar-popover");
+      const menuBtn = document.getElementById("avatar-menu-btn");
+      if (pop) pop.classList.add("hidden");
+      if (menuBtn) menuBtn.setAttribute("aria-expanded", "false");
+    };
+    if (trial) {
+      btn.innerHTML = `<i class="fa-solid fa-key"></i><span>序號登入</span>`;
+      btn.className = "w-full bg-cinnabar hover:bg-cinnabarHover text-white text-xs font-black px-3 py-2.5 rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer btn-storybook";
+      btn.onclick = () => {
+        closeAvatarPopover();
+        openUpgradeGate();
+      };
+    } else {
+      btn.innerHTML = `<i class="fa-solid fa-right-from-bracket"></i><span>切換 / 登出序號</span>`;
+      btn.className = "w-full bg-indigoInk hover:bg-indigoLight text-white text-xs font-black px-3 py-2.5 rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer btn-storybook";
+      btn.onclick = () => {
+        closeAvatarPopover();
+        openUpgradeGate({ showLogoutOption: true });
+      };
+    }
+  }
+}
+
+function closeGateModal(result) {
+  const modal = document.getElementById("gept-access-gate-modal");
+  if (modal) modal.remove();
+  if (activeGateResolve) {
+    const fn = activeGateResolve;
+    activeGateResolve = null;
+    fn(result);
+  }
+}
+
+export function openUpgradeGate({ notice = "", forceRequireAction = false, showLogoutOption = false } = {}) {
+  return new Promise((resolve) => {
+    const existing = document.getElementById("gept-access-gate-modal");
+    if (existing) existing.remove();
+    activeGateResolve = resolve;
 
     const trial = isTrialMode();
-    if (trial) {
-        btn.textContent = "試用版｜輸入序號";
-        btn.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold border border-amber-500/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 transition cursor-pointer";
-        btn.onclick = () => openUpgradeGate();
-        if (idEl && idEl.textContent === TRIAL_LICENSE_ID) {
-            idEl.textContent = `${TRIAL_LICENSE_ID}（試用）`;
-        }
-    } else {
-        btn.textContent = "登出";
-        btn.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold border border-slate-700 bg-slate-800 hover:bg-rose-900/60 hover:border-rose-500/60 text-slate-300 hover:text-rose-200 transition cursor-pointer";
-        btn.onclick = async () => {
-            if (!confirm(`確定要登出序號「${activeLicensedId}」並釋放此裝置上線名額嗎？`)) return;
-            await logoutSession({ showGate: true });
-        };
-    }
-}
+    const snap = window.UserStore?.getState?.() || { userId: TRIAL_LICENSE_ID, profile: {} };
+    const currentId = activeLicensedId || snap.userId || TRIAL_LICENSE_ID;
+    const deviceLabel = getDeviceLabel();
 
-function escapeHtml(str) {
-    return String(str ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-}
+    const modal = document.createElement("div");
+    modal.id = "gept-access-gate-modal";
+    modal.className = "fixed inset-0 z-[70] bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto";
+    modal.innerHTML = `
+      <div class="bg-white rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-indigoInk/20 relative animate-fade-in my-auto">
+        <div class="bg-gradient-to-r from-indigoInk via-indigoLight to-slate-800 px-6 py-6 text-white relative text-center">
+          ${!forceRequireAction ? `
+            <button type="button" id="gate-close-btn" class="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          ` : ""}
+          <div class="w-14 h-14 rounded-2xl bg-white/15 border-2 border-amber-300/80 text-amber-300 flex items-center justify-center text-xl mx-auto mb-3 shadow-lg">
+            <span class="font-serif font-black">GEPT</span>
+          </div>
+          <h2 class="font-serif text-2xl font-black tracking-wide">玩轉 GEPT 英檢學院・學員登入</h2>
+          <p class="text-xs text-indigo-100 mt-1">
+            免註冊帳密！輸入專屬授權序號即刻跨裝置同步單字進度與卡牌收藏
+          </p>
+        </div>
 
-export function openAccessGateOverlay(options = {}) {
-    const {
-        dismissible = false,
-        initialLicenseId = "",
-        initialError = ""
-    } = options;
-
-    const existing = document.getElementById("access-gate-overlay");
-    if (existing) existing.remove();
-
-    return new Promise((resolve) => {
-        const overlay = document.createElement("div");
-        overlay.id = "access-gate-overlay";
-        overlay.className = "access-gate-backdrop";
-        overlay.setAttribute("role", "dialog");
-        overlay.setAttribute("aria-modal", "true");
-
-        overlay.innerHTML = `
-            <div class="access-gate-card">
-                <div class="flex items-start justify-between gap-3">
-                    <div>
-                        <span class="access-gate-badge">SYSTEM ACCESS</span>
-                        <h2 class="access-gate-title mt-2">歡迎來到博深數位學習小站</h2>
-                        <p class="access-gate-subtitle mt-1">請輸入開通序號登入完整版，或使用免序號試用版體驗</p>
-                    </div>
-                    ${dismissible ? `
-                        <button type="button" id="gate-close-btn"
-                            class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold flex items-center justify-center cursor-pointer shrink-0">
-                            ✕
-                        </button>
-                    ` : ""}
-                </div>
-
-                <!-- 1. 序號登入區 -->
-                <div class="access-gate-section space-y-3">
-                    <label for="gate-license-input" class="block text-xs font-black text-slate-200">
-                        🔑 授權序號（ID）開通登入
-                    </label>
-                    <div class="flex gap-2">
-                        <input type="text" id="gate-license-input" value="${escapeHtml(initialLicenseId)}"
-                            placeholder="請輸入授權序號（ID）"
-                            autocomplete="off"
-                            class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950 border-2 border-slate-700 text-sm font-mono font-bold uppercase text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-400" />
-                        <button type="button" id="gate-login-btn"
-                            class="access-gate-btn-primary px-5 py-2.5 rounded-xl font-black text-sm shrink-0 cursor-pointer transition">
-                            登入
-                        </button>
-                    </div>
-                    <p id="gate-error-msg" class="${initialError ? "" : "hidden"} text-xs font-bold text-rose-300 bg-rose-950/60 border border-rose-700/60 rounded-xl p-3 leading-relaxed">
-                        ${escapeHtml(initialError)}
-                    </p>
-                    <p class="text-[11px] text-slate-400">
-                        ※ 登入過即自動記住，除非主動登出；同一組序號依授權數限制同時上線設備數。
-                    </p>
-                </div>
-
-                <!-- 2. 免序號試用版 -->
-                <div class="access-gate-section flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                        <div class="text-xs font-black text-amber-300">✨ 免序號試用版（${TRIAL_LICENSE_ID}）</div>
-                        <div class="text-[11px] text-slate-400 mt-0.5">開放 50 個核心單字、2 篇 elem1 閱讀測驗與卡牌體驗</div>
-                    </div>
-                    <button type="button" id="gate-trial-btn"
-                        class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 font-black text-xs shrink-0 cursor-pointer transition">
-                        ${dismissible ? "繼續試用" : "進入試用版 →"}
-                    </button>
-                </div>
-
-                <!-- 3. 聯繫 LINE 客服取得序號 -->
-                <div class="access-gate-line-box flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                        <div class="text-xs font-black text-emerald-300">💬 聯繫 LINE 客服取得序號</div>
-                        <div class="text-xs text-slate-300 mt-0.5">
-                            官方客服 ID：<strong class="font-mono text-emerald-300 select-all">${LINE_SUPPORT_ID}</strong>
-                        </div>
-                    </div>
-                    <div class="flex items-center gap-2 shrink-0">
-                        <button type="button" id="gate-copy-line-btn"
-                            class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-emerald-300 border border-emerald-500/40 font-bold text-xs cursor-pointer transition">
-                            複製 ID
-                        </button>
-                        <a href="${LINE_SUPPORT_URL}" target="_blank" rel="noopener noreferrer"
-                           class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs transition inline-flex items-center gap-1">
-                            <span>開啟 LINE</span>
-                            <span class="text-[10px]">↗</span>
-                        </a>
-                    </div>
-                </div>
+        <div class="p-5 sm:p-6 space-y-4 bg-paper">
+          ${notice ? `
+            <div class="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-cinnabar flex items-start gap-2">
+              <i class="fa-solid fa-triangle-exclamation mt-0.5 shrink-0"></i>
+              <span>${escapeHtml(notice)}</span>
             </div>
-        `;
+          ` : ""}
 
-        const inputEl = overlay.querySelector("#gate-license-input");
-        const loginBtn = overlay.querySelector("#gate-login-btn");
-        const trialBtn = overlay.querySelector("#gate-trial-btn");
-        const copyBtn = overlay.querySelector("#gate-copy-line-btn");
-        const errEl = overlay.querySelector("#gate-error-msg");
-        const closeBtn = overlay.querySelector("#gate-close-btn");
+          ${!trial && showLogoutOption ? `
+            <div class="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-200 text-xs text-emerald-950 flex items-center justify-between gap-3">
+              <div class="space-y-0.5">
+                <div class="flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  <span class="font-black text-sm">已登入序號：${escapeHtml(currentId)}</span>
+                </div>
+                <div class="text-emerald-700">
+                  點數 ${Number(snap.profile?.points || 0)} 點・目前裝置：${escapeHtml(deviceLabel)}
+                </div>
+              </div>
+              <button type="button" id="gate-logout-btn" class="px-3.5 py-2 rounded-xl bg-white border border-rose-300 text-cinnabar font-black hover:bg-rose-50 cursor-pointer shrink-0">
+                <i class="fa-solid fa-right-from-bracket mr-1"></i>登出
+              </button>
+            </div>
+          ` : ""}
 
-        const showError = (msg) => {
-            if (!errEl) return;
-            errEl.textContent = msg;
-            errEl.classList.remove("hidden");
-        };
+          <div class="bg-white rounded-2xl p-4 sm:p-5 border border-stone-200 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-black text-indigoInk flex items-center gap-1.5">
+                <i class="fa-solid fa-key text-amber-500"></i> 正式學員序號登入
+              </span>
+              <span class="text-[11px] font-bold text-mutedText bg-paperDark px-2 py-0.5 rounded-lg">
+                <i class="fa-solid fa-laptop mr-1"></i>${escapeHtml(deviceLabel)}
+              </span>
+            </div>
 
-        const finish = (result) => {
-            overlay.remove();
-            resolve(result);
-        };
+            <form id="gate-login-form" class="space-y-3">
+              <div>
+                <input
+                  id="gate-license-input"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="請輸入您的專屬授權序號"
+                  value="${!trial ? escapeHtml(currentId) : ""}"
+                  class="w-full px-4 py-3.5 rounded-xl bg-paper border-2 border-stone-300 focus:border-indigoInk focus:bg-white focus:outline-none text-base font-black tracking-widest uppercase text-center text-indigoInk"
+                />
+              </div>
 
-        const submitLogin = async () => {
-            const rawVal = inputEl.value.trim();
-            if (!rawVal) {
-                showError("請先輸入授權序號（ID）。");
-                inputEl.focus();
-                return;
-            }
-            if (errEl) errEl.classList.add("hidden");
-            loginBtn.disabled = true;
-            loginBtn.textContent = "驗證中...";
+              <div id="gate-error-msg" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-cinnabar"></div>
 
-            const res = await verifyAndLoginLicense(rawVal);
-            if (res.ok) {
-                finish(res);
-            } else {
-                showError(res.message || "登入失敗，請稍後再試。");
-                loginBtn.disabled = false;
-                loginBtn.textContent = "登入";
-            }
-        };
+              <button type="submit" id="gate-submit-btn" class="w-full py-3.5 rounded-xl bg-indigoInk hover:bg-indigoLight text-white font-black text-sm shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 btn-storybook">
+                <i class="fa-solid fa-unlock-keyhole"></i>
+                <span>驗證序號並進入學院</span>
+              </button>
+            </form>
+          </div>
 
-        loginBtn.onclick = submitLogin;
-        inputEl.onkeydown = (e) => {
-            if (e.key === "Enter") submitLogin();
-        };
+          <div class="bg-gradient-to-br from-amber-50 to-orange-50/70 rounded-2xl p-4 border-2 border-amber-200 space-y-2.5">
+            <div class="font-black text-sm text-amber-950 flex items-center gap-1.5">
+              <i class="fa-solid fa-sparkles text-amber-600"></i> 尚未有授權序號？先免費體驗！
+            </div>
+            <p class="text-[11px] text-amber-900/90 leading-relaxed">
+              開放前 50 個初級核心單字＋ 2 篇 elem1 閱讀測驗，完整體驗英文語音朗讀、自訂題庫與卡牌召喚。
+            </p>
+            <button type="button" id="gate-trial-btn" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-indigoInk font-black text-xs sm:text-sm shadow-sm transition-all cursor-pointer">
+              <i class="fa-solid fa-book-open-reader mr-1.5"></i> 免序號直接進入試用模式
+            </button>
+          </div>
 
-        trialBtn.onclick = async () => {
-            trialBtn.disabled = true;
-            if (dismissible) {
-                finish({ ok: true, mode: "trial", cancelled: true });
-                return;
-            }
-            const res = await enterTrialMode();
-            finish(res);
-        };
+          <div class="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-mutedText">
+            <span>需要購買正式序號或帳號協助？</span>
+            <a href="${LINE_SUPPORT_URL}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-sm">
+              <i class="fa-brands fa-line text-sm"></i>
+              <span>LINE 客服 ${LINE_SUPPORT_ID}</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    `;
 
-        if (closeBtn) {
-            closeBtn.onclick = () => finish({ ok: false, cancelled: true });
-        }
+    document.body.appendChild(modal);
 
-        if (copyBtn) {
-            copyBtn.onclick = async () => {
-                try {
-                    await navigator.clipboard.writeText(LINE_SUPPORT_ID);
-                    copyBtn.textContent = "已複製 ✓";
-                    setTimeout(() => { copyBtn.textContent = "複製 ID"; }, 2000);
-                } catch {
-                    prompt("請手動複製官方 LINE 客服 ID：", LINE_SUPPORT_ID);
-                }
-            };
-        }
-
-        document.body.appendChild(overlay);
-        setTimeout(() => inputEl?.focus(), 50);
-    });
-}
-
-export async function openUpgradeGate() {
-    const res = await openAccessGateOverlay({ dismissible: true });
-    if (res && res.ok && res.mode === "licensed") {
-        if (typeof window.reloadCurrentModule === "function") {
-            window.reloadCurrentModule();
-        }
-    }
-    return res;
-}
-
-/**
- * 系統啟動閘道檢查（由 router.js 呼叫）：
- * - 之前已登入正式序號 → 自動複驗 status === "啟用" 與 maxdevice，通過直接放行
- * - 之前已選試用版 → 直接以 50TEST 進入
- * - 首次進入（無登入紀錄） → 先以 50TEST 初始化並彈出首頁登入閘道
- */
-export async function ensureAccessReady() {
-    if (initialized) {
-        syncAuthHeaderButton();
-        return { mode: currentMode, licenseId: activeLicensedId || TRIAL_LICENSE_ID };
+    const closeBtn = modal.querySelector("#gate-close-btn");
+    if (closeBtn) {
+      closeBtn.onclick = () => closeGateModal({ cancelled: true });
     }
 
-    getDb();
+    const goHomeAfterAuth = () => {
+      if (window.location.hash !== "#home") {
+        window.location.hash = "home";
+      } else {
+        window.reloadCurrentModule?.();
+      }
+    };
 
-    // 監聽跨分頁登出或切換序號
-    window.addEventListener("storage", (e) => {
-        if (e.key === AUTH_STATE_KEY) {
-            const next = getSavedAuthState();
-            if (!next || !next.confirmed) {
-                stopSessionKeepAlive();
-                activeLicensedId = null;
-                currentMode = "trial";
-                syncAuthHeaderButton();
-                openAccessGateOverlay({ dismissible: false }).then(() => {
-                    if (typeof window.reloadCurrentModule === "function") {
-                        window.reloadCurrentModule();
-                    }
-                });
-            }
-        }
-    });
-
-    const saved = getSavedAuthState();
-
-    if (saved && saved.confirmed) {
-        if (saved.mode === "licensed" && saved.licenseId && saved.licenseId !== TRIAL_LICENSE_ID) {
-            const res = await verifyAndLoginLicense(saved.licenseId);
-            if (res.ok) {
-                initialized = true;
-                return res;
-            }
-            // 原序號被停用或同時在線超過上限 → 停在登入閘道並告知原因
-            clearAuthState();
-            currentMode = "trial";
-            if (window.UserStore?.switchUser) {
-                await window.UserStore.switchUser(TRIAL_LICENSE_ID);
-            }
-            syncAuthHeaderButton();
-            const retryRes = await openAccessGateOverlay({
-                dismissible: false,
-                initialLicenseId: saved.licenseId,
-                initialError: res.message
-            });
-            initialized = true;
-            return retryRes;
-        }
-
-        // 之前已選擇免序號試用版 → 直接進入 50TEST
+    const logoutBtn = modal.querySelector("#gate-logout-btn");
+    if (logoutBtn) {
+      logoutBtn.onclick = async () => {
+        await logoutSession({ showGate: false });
         await enterTrialMode();
-        initialized = true;
-        return { ok: true, mode: "trial", licenseId: TRIAL_LICENSE_ID };
+        closeGateModal({ ok: true, mode: "trial" });
+        window.showToast?.("已登出正式序號，切換回試用模式", "info");
+        goHomeAfterAuth();
+      };
     }
 
-    // 首次進入（無登入紀錄）：預設底層為 50TEST，顯示登入閘道
-    currentMode = "trial";
-    if (window.UserStore?.switchUser) {
-        await window.UserStore.switchUser(TRIAL_LICENSE_ID);
-    }
-    syncAuthHeaderButton();
+    const form = modal.querySelector("#gate-login-form");
+    const input = modal.querySelector("#gate-license-input");
+    const errEl = modal.querySelector("#gate-error-msg");
+    const submitBtn = modal.querySelector("#gate-submit-btn");
 
-    const gateRes = await openAccessGateOverlay({ dismissible: false });
-    initialized = true;
-    return gateRes;
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      errEl.classList.add("hidden");
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>雲端驗證序號中...</span>`;
+
+      const res = await verifyAndLoginLicense(input.value);
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = `<i class="fa-solid fa-unlock-keyhole"></i><span>驗證序號並進入學院</span>`;
+
+      if (!res.ok) {
+        errEl.textContent = res.message || "序號驗證失敗";
+        errEl.classList.remove("hidden");
+        return;
+      }
+
+      closeGateModal(res);
+      window.showToast?.(
+        res.mode === "trial" ? "已進入 50 字免費試用模式" : `歡迎回來！序號 ${res.licenseId} 驗證成功`,
+        "success"
+      );
+      goHomeAfterAuth();
+    };
+
+    modal.querySelector("#gate-trial-btn").onclick = async () => {
+      const res = await enterTrialMode();
+      closeGateModal(res);
+      window.showToast?.("已進入免序號試用模式（前 50 個單字 ＋ 2 篇基礎閱讀）", "info");
+      goHomeAfterAuth();
+    };
+  });
+}
+
+export async function ensureAccessReady() {
+  const db = getFirebaseDb();
+  if (window.UserStore && db) {
+    await window.UserStore.initFirebase({ compatDb: db }).catch(() => {});
+  }
+
+  const saved = getSavedAuthState();
+  if (saved?.confirmed) {
+    if (saved.mode === "licensed" && saved.licenseId && saved.licenseId !== TRIAL_LICENSE_ID) {
+      const res = await verifyAndLoginLicense(saved.licenseId);
+      if (res.ok) {
+        syncAuthHeaderButton();
+        return res;
+      }
+      return openUpgradeGate({ notice: res.message, forceRequireAction: true });
+    }
+    if (saved.mode === "trial") {
+      return enterTrialMode();
+    }
+  }
+
+  return openUpgradeGate({ forceRequireAction: true });
 }
 
 if (typeof window !== "undefined") {
-    window.AccessGate = {
-        TRIAL_LICENSE_ID,
-        LINE_SUPPORT_ID,
-        LINE_SUPPORT_URL,
-        isTrialMode,
-        getAccessLimits,
-        verifyAndLoginLicense,
-        enterTrialMode,
-        logoutSession,
-        openAccessGateOverlay,
-        openUpgradeGate,
-        ensureAccessReady,
-        syncAuthHeaderButton
-    };
+  window.AccessGate = {
+    isTrialMode,
+    getAccessLimits,
+    getLicenseExpiryInfo,
+    evaluateLicenseExpiry,
+    openUpgradeGate,
+    verifyAndLoginLicense,
+    enterTrialMode,
+    logoutSession,
+    syncAuthHeaderButton
+  };
 }

@@ -1,323 +1,303 @@
-// modules/profile/main.js
-// 個人學習檔案主入口：雙向對齊 UserStore 與 licenses 節點，確保頂部標題列與檔案進度一致
+﻿// modules/profile/main.js
+// 個人資料頁（完全比照成語網頁之區塊出現順序與可折疊設計）：
+// 1. Hero Banner
+// 2. 每日簽到月曆（左）＋ 個人專屬頭像（右）並排（常駐展開）
+// 3. 個人偏好與預設發音設定（可折疊，預設收合）
+// 4. 題庫設定（全系統題庫 ＋ 自訂題庫）（可折疊，預設收合）
+// 5. 學習進度與卡牌收藏摘要（可折疊，預設收合）
+// 6. 常見問題（FAQ）與意見回饋（可折疊，預設收合）
 
-import "https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js";
-import "https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js";
-
+import { DB_PATHS, getFirebaseDb, escapeHtml } from "../../assets/js/firebaseConfig.js?v=20261210d";
+import { fetchVersionedData } from "../../assets/js/localCache.js";
 import { renderAvatarSection, bindAvatarSection } from "./avatar.js";
 import { renderThemePickerSection, bindThemePickerSection } from "./themePicker.js";
 import { renderCheckinSection, bindCheckinSection } from "./checkin.js";
 import { renderProgressSection, bindProgressSection } from "./progress.js";
-import { renderWordMasterySection, bindWordMasterySection } from "./wordMasteryPanel.js";
+import { renderWordMasterySection, bindWordMasterySection } from "./wordMasteryPanel.js?v=20261210o";
 import { renderCardsSummarySection, bindCardsSummarySection } from "./cardsSummary.js";
-import { renderLegalFeedbackSection, bindLegalFeedbackSection } from "./legalFeedback.js";
+import { FAQ_ITEMS, renderFaqSection, renderFeedbackCardHtml } from "./legalFeedback.js?v=20261210p";
 import {
-    loadWordMasteryState,
-    getCachedMastery,
-    getCachedThreshold
-} from "../../assets/js/wordMastery.js";
-
-const DB_URL = "https://chtreadingcompre-default-rtdb.firebaseio.com/";
+  SYSTEM_LIBRARY_ID,
+  loadWordMasteryState,
+  getCachedMastery,
+  getCachedConfig,
+  loadSharedWordBank
+} from "../../assets/js/wordMastery.js?v=20261210d";
+import { loadWrongBook, openWrongBookModal } from "../../assets/js/wrongBook.js?v=20261210d";
 
 export default {
-    id: "profile",
+  id: "profile",
 
-    init: async function(container) {
-        if (!firebase.apps.length) {
-            firebase.initializeApp({ databaseURL: DB_URL });
-        }
-        const db = firebase.database();
-        const store = window.UserStore;
+  init: async function (container) {
+    const db = getFirebaseDb();
+    const store = window.UserStore;
 
-        let currentLicenseKey = String(
-            localStorage.getItem("boshen_license_key") ||
-            (store && store.getState().userId && store.getState().userId !== "GUEST"
-                ? store.getState().userId
-                : "50TEST")
-        ).trim().toUpperCase();
+    let currentLicenseKey = String(
+      (store?.getState?.()?.userId && store.getState().userId !== "GUEST"
+        ? store.getState().userId
+        : localStorage.getItem("boshen_license_key")) || "50TEST"
+    ).trim().toUpperCase();
 
-        let state = {
-            licenseKey: currentLicenseKey,
-            userData: {},
-            totalMetaCards: 0,
-            avatars: [],
-            wordMastery: getCachedMastery(currentLicenseKey),
-            masteryThreshold: getCachedThreshold(currentLicenseKey)
-        };
+    const initialMasteryConfig = getCachedConfig(currentLicenseKey);
+    let state = {
+      licenseKey: currentLicenseKey,
+      userData: {},
+      totalMetaCards: 0,
+      avatars: [],
+      wordMastery: getCachedMastery(currentLicenseKey),
+      wordMasteryByLibrary: { [SYSTEM_LIBRARY_ID]: getCachedMastery(currentLicenseKey) },
+      masteryThreshold: initialMasteryConfig.systemThreshold,
+      wordMasteryConfig: initialMasteryConfig
+    };
 
-        container.innerHTML = `
-            <div class="space-y-5" style="padding-bottom: 70px;">
-                <div class="flex items-center justify-between theme-card p-4 rounded-2xl border border-slate-700 shadow-sm" style="background: #1e293b; color: #f8fafc;">
-                    <div class="flex items-center space-x-3">
-                        <button id="profile-back-btn" data-theme-copy="btn.backLobby" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 font-bold text-xs rounded-xl transition cursor-pointer text-slate-200">← 返回大廳</button>
-                        <h2 data-theme-copy="profile.title" class="font-black text-sky-400 text-base">👤 個人學習檔案</h2>
-                    </div>
-                    <button id="profile-refresh-btn" data-theme-copy="profile.refresh" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 rounded-xl border border-slate-700 transition cursor-pointer">
-                        🔄 重新同步
-                    </button>
-                </div>
+    // 記錄各可折疊區的展開狀態（預設全部收合以節省空間，比照成語網頁）
+    const foldState = {
+      prefs: false,
+      library: false,
+      stats: false,
+      faq: false
+    };
 
-                <div id="slot-avatar"></div>
+    const renderFoldHeader = (key, iconCls, title, subtitle, pillText, tone = "indigo") => {
+      const open = Boolean(foldState[key]);
+      const pillTone = tone === "emerald"
+        ? "bg-emerald-50 group-hover:bg-emerald-100 text-jade border-emerald-300"
+        : tone === "amber"
+          ? "bg-amber-50 group-hover:bg-amber-100 text-amber-900 border-amber-300"
+          : "bg-indigo-50 group-hover:bg-indigo-100 text-indigoInk border-indigo-200";
+      return `
+        <button type="button" data-fold-toggle="${key}" aria-expanded="${open ? "true" : "false"}" class="w-full flex flex-wrap items-center justify-between gap-3 text-left cursor-pointer group">
+          <div class="min-w-0 flex-1">
+            <h2 class="font-serif font-black ui-section-title text-indigoInk flex items-center gap-2">
+              <i class="${iconCls}"></i> ${title}
+            </h2>
+            <p class="ui-desc text-mutedText mt-0.5">${subtitle}</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span data-fold-pill="${key}" class="px-3 py-1.5 rounded-xl text-xs font-black border transition ${pillTone}">
+              ${open ? "收合區塊" : pillText}
+            </span>
+            <span class="w-8 h-8 rounded-xl bg-white border border-[#CFD9E7] text-indigoInk flex items-center justify-center transition">
+              <i data-fold-chevron="${key}" class="fa-solid fa-chevron-down text-xs transition-transform duration-200 ${open ? "rotate-180" : ""}"></i>
+            </span>
+          </div>
+        </button>
+      `;
+    };
 
-                <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                    <div id="slot-checkin" class="lg:col-span-5"></div>
-                    <div id="slot-cards-summary" class="lg:col-span-7 space-y-5"></div>
-                </div>
-
-                <div id="slot-progress"></div>
-                <div id="slot-word-mastery"></div>
-                <div id="slot-theme"></div>
-                <div id="slot-legal-feedback"></div>
+    container.innerHTML = `
+      <div class="space-y-5 pb-10 animate-fade-in">
+        <!-- 1. 個人資料 Hero Banner -->
+        <section class="hero-banner-wrap relative overflow-hidden">
+          <img src="./assets/img/oxford/hero-profile.jpg" alt="個人學習書桌插畫" class="hero-banner-art" />
+          <div class="hero-banner-scrim"></div>
+          <div class="relative z-10 h-full flex flex-col justify-center p-6 sm:px-9 sm:py-7 max-w-2xl">
+            <div class="flex items-center gap-2 mb-2.5">
+              <span class="seal-stamp text-xs px-2.5 py-0.5">個人資料中心</span>
+              <span class="text-xs font-bold text-mutedText">序號：<strong class="font-mono text-indigoInk">${escapeHtml(currentLicenseKey)}</strong></span>
             </div>
-        `;
+            <h1 class="font-serif text-2xl sm:text-3xl font-black text-indigoInk leading-snug tracking-wide">
+              個人資料與學習設定
+            </h1>
+            <p class="ui-desc text-mutedText mt-2 max-w-lg leading-relaxed">
+              在此完成每日簽到、更換頭像、設定預設語速與發音偏好，並管理全系統題庫、自訂題庫與錯題本。
+            </p>
+          </div>
+        </section>
 
-        function pushTopBarNow() {
-            if (store && typeof window.forceSyncHeaderFromStore === "function") {
-                window.forceSyncHeaderFromStore();
-                return;
-            }
+        <!-- 2. 每日簽到月曆（左）＋ 個人專屬頭像（右）並排（比照成語網頁） -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div id="slot-checkin" class="lg:col-span-5"></div>
+          <div id="slot-avatar" class="lg:col-span-7"></div>
+        </div>
 
-            const u = state.userData || {};
-            const cardsObj = u.cards || {};
-            const uniqueCards = Object.values(cardsObj).filter((n) => Number(n || 0) > 0).length;
-            const totalCards = Object.values(cardsObj).reduce((sum, n) => sum + Number(n || 0), 0);
-            const points = Number(u.points ?? u.coins ?? 0);
-            const pStats = u.practiceStats || {};
-            const qStats = u.questionStats || {};
-            const prog = u.progress || {};
-            const practiceCount = Number(
-                pStats.totalCount ??
-                u.totalPractice ??
-                (
-                    (Number(qStats.vocabulary ?? prog.vocab ?? 0)) +
-                    (Number(qStats.sentences ?? prog.sentence ?? 0)) +
-                    (Number(pStats.cloze ?? qStats.cloze ?? prog.cloze ?? 0)) +
-                    (Number(pStats.reading ?? qStats.reading ?? prog.reading ?? 0))
-                )
-            ) || 0;
+        <!-- 3. 個人偏好與預設發音設定（可折疊，預設收合） -->
+        <section class="academy-card p-5 sm:p-6">
+          ${renderFoldHeader("prefs", "fa-solid fa-sliders text-gilded", "個人偏好與預設發音設定", "預設英文朗讀語速（0.7x～1.3x）、預設發音開關、口音、音效風格、主題與字體大小", "展開設定", "indigo")}
+          <div data-fold-body="prefs" class="hidden pt-4 mt-4 border-t border-[#E9EFF6] animate-fade-in">
+            <div id="slot-theme"></div>
+          </div>
+        </section>
 
-            if (typeof window.__setTopBarStatus === "function") {
-                window.__setTopBarStatus({
-                    id: currentLicenseKey,
-                    points,
-                    uniqueCards,
-                    totalCards,
-                    practiceCount
-                });
-            }
-        }
+        <!-- 4. 題庫設定：全系統題庫 ＋ 自訂題庫 ＋ 錯題本（可折疊，預設收合） -->
+        <section class="academy-card p-5 sm:p-6">
+          ${renderFoldHeader("library", "fa-solid fa-layer-group text-jade", "題庫設定（全系統題庫・自訂題庫・錯題本）", "每個題庫獨立計算熟練次數與門檻；可建立最多 10 組自訂題庫、檢視／列印個人錯題本與 A4 單字清單", "展開設定", "emerald")}
+          <div data-fold-body="library" class="hidden pt-4 mt-4 border-t border-[#E9EFF6] animate-fade-in">
+            <div id="slot-word-mastery"></div>
+          </div>
+        </section>
 
-        function refreshAllSubmodules() {
-            renderAvatarSection(container.querySelector("#slot-avatar"), state);
-            renderThemePickerSection(container.querySelector("#slot-theme"), state);
-            renderCheckinSection(container.querySelector("#slot-checkin"), state);
-            renderCardsSummarySection(container.querySelector("#slot-cards-summary"), state);
-            renderProgressSection(container.querySelector("#slot-progress"), state);
-            renderWordMasterySection(container.querySelector("#slot-word-mastery"), state);
-            renderLegalFeedbackSection(container.querySelector("#slot-legal-feedback"), state);
-            bindAllSubmodules();
-            pushTopBarNow();
-        }
+        <!-- 5. 學習進度與卡牌收藏摘要（可折疊，預設收合） -->
+        <section class="academy-card p-5 sm:p-6">
+          ${renderFoldHeader("stats", "fa-solid fa-chart-simple text-indigoLight", "學習進度與卡牌收藏摘要", "查看各單元累計練習題數、持有積點與卡牌圖鑑解鎖進度", "展開查看", "indigo")}
+          <div data-fold-body="stats" class="hidden pt-4 mt-4 border-t border-[#E9EFF6] space-y-5 animate-fade-in">
+            <div id="slot-cards-summary"></div>
+            <div id="slot-progress"></div>
+          </div>
+        </section>
 
-        function mergeStoreIntoUserData(storeProfile) {
-            if (!storeProfile) return;
-            const prevUserData = state.userData || {};
-            const storeCardsCount = Object.values(storeProfile.cards || {}).reduce((sum, n) => sum + Number(n || 0), 0);
+        <!-- 6. 常見問題（FAQ，獨立卡片、預設收合，比照成語網頁） -->
+        <section id="p-faq-card" class="academy-card p-5 sm:p-6 border-2 border-amber-200/80 bg-gradient-to-br from-white to-amber-50/35">
+          ${renderFoldHeader("faq", "fa-solid fa-circle-question text-amber-600", "常見問題（FAQ）", "方案價格表、購買須知、退費政策、帳號同步、題庫設定、發音介面、遊戲共學與卡牌等常見說明", `展開查看（${FAQ_ITEMS.length} 則）`, "amber")}
+          <div data-fold-body="faq" class="hidden pt-4 mt-4 border-t border-amber-200/70 animate-fade-in">
+            <div id="slot-faq"></div>
+          </div>
+        </section>
 
-            state.userData = {
-                ...prevUserData,
-                points: storeProfile.points ?? prevUserData.points ?? 0,
-                coins: storeProfile.points ?? prevUserData.coins ?? 0,
-                cards: storeProfile.cards ?? prevUserData.cards ?? {},
-                cardsCount: storeCardsCount || prevUserData.cardsCount || 0,
-                practiceStats: storeProfile.practiceStats ?? prevUserData.practiceStats ?? {},
-                questionStats: storeProfile.questionStats ?? prevUserData.questionStats ?? {},
-                totalPractice: storeProfile.practiceStats?.totalCount ?? prevUserData.totalPractice ?? 0
-            };
-        }
+        <!-- 7. 意見回饋與題庫勘誤（最底部獨立常駐卡片，比照成語網頁） -->
+        ${renderFeedbackCardHtml()}
+      </div>
+    `;
 
-        const ctx = {
-            db,
-            getState: () => state,
-            updateUserData: async (partial) => {
-                const normalizedPartial = { ...partial };
-                if (typeof normalizedPartial.points === "number" && normalizedPartial.coins === undefined) {
-                    normalizedPartial.coins = normalizedPartial.points;
-                } else if (typeof normalizedPartial.coins === "number" && normalizedPartial.points === undefined) {
-                    normalizedPartial.points = normalizedPartial.coins;
-                }
+    // 綁定四個可折疊區塊展開／收合
+    const defaultPillLabels = {
+      prefs: "展開設定",
+      library: "展開設定",
+      stats: "展開查看",
+      faq: `展開查看（${FAQ_ITEMS.length} 則）`
+    };
 
-                state.userData = { ...state.userData, ...normalizedPartial };
+    container.querySelectorAll("[data-fold-toggle]").forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.getAttribute("data-fold-toggle");
+        if (!key) return;
+        foldState[key] = !foldState[key];
+        const open = foldState[key];
+        const body = container.querySelector(`[data-fold-body="${key}"]`);
+        const pill = container.querySelector(`[data-fold-pill="${key}"]`);
+        const chev = container.querySelector(`[data-fold-chevron="${key}"]`);
+        btn.setAttribute("aria-expanded", open ? "true" : "false");
+        if (body) body.classList.toggle("hidden", !open);
+        if (pill) pill.textContent = open ? "收合區塊" : (defaultPillLabels[key] || "展開");
+        if (chev) chev.classList.toggle("rotate-180", open);
+        window.SoundFX?.playTap?.();
+      };
+    });
 
-                if (store) {
-                    await store.updateProfile((profile) => {
-                        if (typeof normalizedPartial.points === "number") {
-                            profile.points = normalizedPartial.points;
-                        }
-                        if (normalizedPartial.cards && typeof normalizedPartial.cards === "object") {
-                            profile.cards = normalizedPartial.cards;
-                        }
-                        if (normalizedPartial.practiceStats && typeof normalizedPartial.practiceStats === "object") {
-                            profile.practiceStats = normalizedPartial.practiceStats;
-                        }
-                        if (normalizedPartial.questionStats && typeof normalizedPartial.questionStats === "object") {
-                            profile.questionStats = normalizedPartial.questionStats;
-                        }
-                    });
-                    mergeStoreIntoUserData(store.getState().profile);
-                }
+    function pushTopBarNow() {
+      if (store && typeof window.forceSyncHeaderFromStore === "function") {
+        window.forceSyncHeaderFromStore();
+      }
+    }
 
-                refreshAllSubmodules();
-            },
-            switchLicenseKey: async (newKey) => {
-                const cleanKey = String(newKey || "").trim().toUpperCase().replace(/[.#$\[\]\/]/g, "_");
-                if (!cleanKey) return;
+    function refreshAllSubmodules() {
+      renderCheckinSection(container.querySelector("#slot-checkin"), state);
+      renderAvatarSection(container.querySelector("#slot-avatar"), state);
+      renderThemePickerSection(container.querySelector("#slot-theme"), state);
+      renderWordMasterySection(container.querySelector("#slot-word-mastery"), state);
+      renderCardsSummarySection(container.querySelector("#slot-cards-summary"), state);
+      renderProgressSection(container.querySelector("#slot-progress"), state);
+      renderFaqSection(container.querySelector("#slot-faq"));
+      bindAllSubmodules();
+    }
 
-                currentLicenseKey = cleanKey;
-                state.licenseKey = cleanKey;
-                localStorage.setItem("boshen_license_key", cleanKey);
-
-                await loadAllData();
-            }
-        };
-
-        function bindAllSubmodules() {
-            bindAvatarSection(container.querySelector("#slot-avatar"), ctx);
-            bindThemePickerSection(container.querySelector("#slot-theme"), ctx);
-            bindCheckinSection(container.querySelector("#slot-checkin"), ctx);
-            bindCardsSummarySection(container.querySelector("#slot-cards-summary"), ctx);
-            bindProgressSection(container.querySelector("#slot-progress"), ctx);
-            bindWordMasterySection(container.querySelector("#slot-word-mastery"), ctx);
-            bindLegalFeedbackSection(container.querySelector("#slot-legal-feedback"), ctx);
-        }
-
-        async function loadAllData() {
-            try {
-                // 先確保 UserStore 已與 Firebase 完成同步，以 UserStore 作為點數單一真相來源
-                if (store) {
-                    await store.switchUser(currentLicenseKey);
-                }
-
-                const [userSnap, metaSnap, avatarsSnap, masteryState] = await Promise.all([
-                    db.ref(`licenses/${currentLicenseKey}`).once("value"),
-                    db.ref("cards_meta").once("value"),
-                    db.ref("avatars").once("value"),
-                    loadWordMasteryState(currentLicenseKey, db)
-                ]);
-
-                state.userData = userSnap.val() || {};
-                state.totalMetaCards = Object.keys(metaSnap.val() || {}).length;
-                state.wordMastery = masteryState.masteryMap || {};
-                state.masteryThreshold = masteryState.threshold;
-
-                if (avatarsSnap.exists()) {
-                    state.avatars = Object.values(avatarsSnap.val())
-                        .filter(item => item && item.imageUrl)
-                        .sort((a, b) => String(a.id).localeCompare(String(b.id)));
-                } else {
-                    state.avatars = [];
-                }
-
-                if (store) {
-                    const curStoreProfile = store.getState().profile || {};
-                    const finalPoints = Number(curStoreProfile.points ?? 0);
-                    const fetchedCards = state.userData.cards || {};
-                    const mergedCards = {
-                        ...fetchedCards,
-                        ...(curStoreProfile.cards || {})
-                    };
-                    const fetchedName = state.userData.buyer || state.userData.name || curStoreProfile.name || currentLicenseKey;
-
-                    const cardsChanged = JSON.stringify(curStoreProfile.cards || {}) !== JSON.stringify(mergedCards);
-                    const nameChanged = curStoreProfile.name !== fetchedName;
-                    const pStats = curStoreProfile.practiceStats || {};
-                    const qStats = curStoreProfile.questionStats || {};
-                    const finalPracticeCount = Number(pStats.totalCount || 0);
-                    const licPracticeCount = Number(
-                        state.userData.practiceStats?.totalCount ?? state.userData.totalPractice ?? 0
-                    );
-
-                    if (cardsChanged || nameChanged) {
-                        await store.updateProfile((profile) => {
-                            profile.name = fetchedName;
-                            profile.cards = mergedCards;
-                        });
-                    } else if (
-                        currentLicenseKey &&
-                        currentLicenseKey !== "GUEST" &&
-                        currentLicenseKey !== "50TEST" &&
-                        (Number(state.userData.coins) !== finalPoints || licPracticeCount !== finalPracticeCount)
-                    ) {
-                        await db.ref(`licenses/${currentLicenseKey}`).update({
-                            coins: finalPoints,
-                            cards: mergedCards,
-                            practiceStats: pStats,
-                            questionStats: qStats,
-                            totalPractice: finalPracticeCount,
-                            progress: {
-                                vocab: Number(qStats.vocabulary || 0),
-                                sentence: Number(qStats.sentences || 0),
-                                cloze: Number(pStats.cloze || 0),
-                                reading: Number(pStats.reading || 0)
-                            }
-                        });
-                    }
-
-                    mergeStoreIntoUserData(store.getState().profile);
-                }
-
-                refreshAllSubmodules();
-            } catch (err) {
-                console.error(err);
-                alert("❌ 讀取個人資料失敗：" + err.message);
-            }
-        }
-
-        let unsubscribeStore = null;
+    const ctx = {
+      db,
+      store,
+      getState: () => state,
+      pushTopBarNow,
+      refreshAllSubmodules,
+      updateUserData: async (patch = {}) => {
+        state.userData = { ...state.userData, ...patch };
         if (store) {
-            unsubscribeStore = store.subscribe(async (eventName, { userId, profile }) => {
-                if (eventName === "init") return;
-
-                if (userId && userId !== currentLicenseKey) {
-                    currentLicenseKey = userId;
-                    state.licenseKey = userId;
-                    localStorage.setItem("boshen_license_key", userId);
-                    await loadAllData();
-                    return;
-                }
-
-                mergeStoreIntoUserData(profile);
-                refreshAllSubmodules();
-                pushTopBarNow();
-            });
-        }
-
-        container.querySelector("#profile-back-btn").onclick = () => {
-            window.location.hash = "lobby";
-        };
-
-        container.querySelector("#profile-refresh-btn").onclick = () => {
-            loadAllData();
-        };
-
-        if (store) {
-            mergeStoreIntoUserData(store.getState().profile);
+          await store.updateProfile((p) => {
+            if (patch.points !== undefined) p.points = Number(patch.points);
+            if (patch.avatarId !== undefined) p.avatarId = patch.avatarId;
+            if (patch.avatarUrl !== undefined) p.avatarUrl = patch.avatarUrl;
+            if (patch.streak !== undefined) p.streak = Number(patch.streak);
+            if (patch.lastCheckinDate !== undefined) p.lastCheckinDate = patch.lastCheckinDate;
+            if (patch.checkinHistory !== undefined) p.checkinHistory = patch.checkinHistory;
+          });
         }
         refreshAllSubmodules();
+        pushTopBarNow();
+      },
+      switchLicenseKey: async (nextKey) => {
+        const cleanKey = String(nextKey || "").trim().toUpperCase();
+        if (!cleanKey) return;
+        currentLicenseKey = cleanKey;
+        state.licenseKey = cleanKey;
+        localStorage.setItem("boshen_license_key", cleanKey);
+        if (store) await store.switchUser(cleanKey);
         await loadAllData();
+      },
+      openWrongBook: async () => {
+        const limits = window.AccessGate?.getAccessLimits?.();
+        const [words, wrongBook] = await Promise.all([
+          loadSharedWordBank(db, { trialOnly: Boolean(limits?.isTrial), limit: limits?.wordLimit || 50 }),
+          loadWrongBook(currentLicenseKey, db)
+        ]);
+        openWrongBookModal({ uid: currentLicenseKey, db, wordList: words, wrongBook });
+      }
+    };
 
-        this._cleanup = () => {
-            if (typeof unsubscribeStore === "function") {
-                unsubscribeStore();
-            }
-        };
-    },
-
-    destroy: function() {
-        if (typeof this._cleanup === "function") {
-            this._cleanup();
-            this._cleanup = null;
-        }
-        console.log("Profile main module destroyed.");
+    function bindAllSubmodules() {
+      bindCheckinSection(container.querySelector("#slot-checkin"), ctx);
+      bindAvatarSection(container.querySelector("#slot-avatar"), ctx);
+      bindThemePickerSection(container.querySelector("#slot-theme"), state, ctx);
+      bindWordMasterySection(container.querySelector("#slot-word-mastery"), state, ctx);
+      bindCardsSummarySection(container.querySelector("#slot-cards-summary"), ctx);
+      bindProgressSection(container.querySelector("#slot-progress"), ctx);
     }
+
+    async function loadAllData() {
+      try {
+        if (store) {
+          await store.initFirebase({ compatDb: db }).catch(() => {});
+          if (store.getState().userId !== currentLicenseKey) {
+            await store.switchUser(currentLicenseKey);
+          }
+        }
+
+        const isTrial = currentLicenseKey === "50TEST" || currentLicenseKey === "GUEST";
+        const [licSnap, cardsMeta, avatarsVal, masteryState] = await Promise.all([
+          (!isTrial && db) ? db.ref(`${DB_PATHS.LICENSES}/${currentLicenseKey}`).once("value").catch(() => null) : Promise.resolve(null),
+          fetchVersionedData(db, { cacheKey: "cards_meta_v1", versionKey: "cards_meta", dbPath: DB_PATHS.CARDS_META }).catch(() => null),
+          fetchVersionedData(db, { cacheKey: "avatars_v1", versionKey: "avatars", dbPath: DB_PATHS.AVATARS }).catch(() => null),
+          loadWordMasteryState(currentLicenseKey, db, { forceRemote: true }).catch(() => null)
+        ]);
+
+        const licData = licSnap?.exists?.() ? (licSnap.val() || {}) : {};
+        const storeProfile = store?.getState?.()?.profile || {};
+
+        state.userData = {
+          ...licData,
+          ...storeProfile,
+          points: Number(storeProfile.points ?? licData.coins ?? 0),
+          coins: Number(storeProfile.points ?? licData.coins ?? 0),
+          cards: { ...(licData.cards || {}), ...(storeProfile.cards || {}) },
+          streak: Number(licData.streak ?? storeProfile.streak ?? 0),
+          streakShields: Number(licData.streakShields ?? storeProfile.streakShields ?? 0),
+          latestLoginDate: licData.latestLoginDate || licData.lastCheckinDate || storeProfile.lastCheckinDate || "",
+          checkinHistory: licData.checkinHistory || storeProfile.checkinHistory || {},
+          avatarId: licData.avatarId || storeProfile.avatarId || "",
+          avatarUrl: licData.avatarUrl || storeProfile.avatarUrl || ""
+        };
+
+        state.totalMetaCards = cardsMeta && typeof cardsMeta === "object" ? Object.keys(cardsMeta).length : 0;
+
+        if (avatarsVal && typeof avatarsVal === "object") {
+          state.avatars = Object.entries(avatarsVal)
+            .map(([id, v]) => (v && typeof v === "object" ? { id, ...v } : null))
+            .filter(Boolean);
+        }
+
+        if (masteryState) {
+          state.wordMastery = masteryState.masteryMap;
+          state.wordMasteryByLibrary = masteryState.masteryByLibrary;
+          state.wordMasteryConfig = masteryState.config;
+          state.masteryThreshold = masteryState.config.systemThreshold;
+        }
+
+        refreshAllSubmodules();
+        pushTopBarNow();
+      } catch (err) {
+        console.error("[Profile] 同步失敗:", err);
+        window.showToast?.("部分資料同步失敗，已顯示本機快取", "warn");
+      }
+    }
+
+    refreshAllSubmodules();
+    await loadAllData();
+  }
 };

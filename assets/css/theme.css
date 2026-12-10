@@ -1,470 +1,301 @@
-/* assets/css/theme.css
- * 全站主題／皮膚樣式系統：透過 html[data-theme="..."] 切換 CSS 變數（顏色、邊框、強調色、字型）
- */
+/* assets/css/theme.css */
+/* 玩轉 GEPT 英檢學院 — 「英倫牛津學院風 (British Prep Campus)」專屬樣板 */
 
 :root,
+html[data-theme="academy"],
 html[data-theme="default"] {
-    --bg-page: #0f172a;
-    --bg-page-accent: radial-gradient(circle at top, rgba(56, 189, 248, 0.08), transparent 55%);
-    --bg-header: #0f172a;
-    --bg-card: #1e293b;
-    --bg-elevated: #0f172a;
-    --border-color: #334155;
-    --border-subtle: #1e293b;
-
-    --text-primary: #f8fafc;
-    --text-secondary: #cbd5e1;
-    --text-muted: #94a3b8;
-
-    --accent-primary: #38bdf8;
-    --accent-hover: #7dd3fc;
-    --accent-soft: rgba(56, 189, 248, 0.16);
-    --accent-contrast: #082f49;
-
-    --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
-    --font-heading: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
-    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --bg-paper: #F5F7FA;
+  --bg-paper-dark: #E9EFF6;
+  --bg-grid: rgba(27, 54, 93, 0.045);
+  --surface-card: #FFFFFF;
+  --border-subtle: #D8E0EB;
+  --ink-primary: #1B365D;
+  --ink-primary-light: #2B4C7E;
+  --accent-cinnabar: #C6362F;
+  --accent-cinnabar-hover: #A02822;
+  --accent-gilded: #D49B35;
+  --accent-jade: #2E6F5E;
+  --text-main: #1E293B;
+  --text-muted: #5B6B82;
 }
 
-html[data-theme="adventure"] {
-    --bg-page: #071a17;
-    --bg-page-accent: radial-gradient(circle at top, rgba(245, 158, 11, 0.12), transparent 55%);
-    --bg-header: #051311;
-    --bg-card: #0f2d27;
-    --bg-elevated: #09201c;
-    --border-color: #1f4e45;
-    --border-subtle: #13362f;
-
-    --text-primary: #f0fdf4;
-    --text-secondary: #d1fae5;
-    --text-muted: #99c4b8;
-
-    --accent-primary: #f59e0b;
-    --accent-hover: #fbbf24;
-    --accent-soft: rgba(245, 158, 11, 0.18);
-    --accent-contrast: #1c1917;
-
-    --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
-    --font-heading: "Noto Serif TC", "PMingLiU", Georgia, "Times New Roman", serif;
-    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+/* 第二套護眼主題：劍橋常春藤綠白 */
+html[data-theme="celadon"] {
+  --bg-paper: #F3F8F6;
+  --bg-paper-dark: #E5F0EC;
+  --bg-grid: rgba(30, 82, 68, 0.05);
+  --surface-card: #FFFFFF;
+  --border-subtle: #CDE0D8;
+  --ink-primary: #184A40;
+  --ink-primary-light: #24685A;
+  --accent-cinnabar: #C4473A;
+  --accent-cinnabar-hover: #9E3429;
+  --accent-gilded: #C89228;
+  --accent-jade: #1F7A65;
+  --text-main: #1F2E2A;
+  --text-muted: #526A63;
 }
 
-html[data-theme="cyber"] {
-    --bg-page: #0b0718;
-    --bg-page-accent: radial-gradient(circle at top, rgba(192, 132, 252, 0.16), transparent 55%);
-    --bg-header: #080412;
-    --bg-card: #17112e;
-    --bg-elevated: #100a22;
-    --border-color: #3b2a6e;
-    --border-subtle: #251a4a;
-
-    --text-primary: #f5f3ff;
-    --text-secondary: #ddd6fe;
-    --text-muted: #a799d1;
-
-    --accent-primary: #c084fc;
-    --accent-hover: #e879f9;
-    --accent-soft: rgba(192, 132, 252, 0.2);
-    --accent-contrast: #1e1033;
-
-    --font-sans: "Noto Sans TC", "Segoe UI", system-ui, -apple-system, sans-serif;
-    --font-heading: "JetBrains Mono", "Cascadia Code", Consolas, "Noto Sans TC", monospace;
-    --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
-}
-
-/* 全站基底外觀套用 */
 body {
-    background-color: var(--bg-page) !important;
-    background-image: var(--bg-page-accent);
-    background-attachment: fixed;
-    color: var(--text-primary) !important;
-    font-family: var(--font-sans);
-    transition: background-color 0.25s ease, color 0.25s ease;
+  background-color: var(--bg-paper);
+  color: var(--text-main);
+  font-family: "Plus Jakarta Sans", "Noto Sans TC", sans-serif;
+  /* 細緻英倫方格筆記紙紋理（與成語站宣紙點紋完全區隔） */
+  background-image:
+    linear-gradient(to right, var(--bg-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--bg-grid) 1px, transparent 1px),
+    linear-gradient(180deg, #FAFBFD 0%, var(--bg-paper) 100%);
+  background-size: 28px 28px, 28px 28px, 100% 100%;
+  background-attachment: fixed;
 }
 
-h1, h2, h3, h4, .theme-heading {
-    font-family: var(--font-heading);
+/* 英倫牛津頂部導覽列：深藍細金邊條＋清新白霧背景 */
+.academy-header {
+  background-color: rgba(255, 255, 255, 0.94);
+  border-top: 3px solid var(--ink-primary);
+  border-bottom: 1px solid var(--border-subtle);
+  box-shadow: 0 4px 18px -12px rgba(27, 54, 93, 0.16);
 }
 
-/* 頂部標題列與底部導覽列 */
-header {
-    background-color: var(--bg-header) !important;
-    border-color: var(--border-subtle) !important;
-    transition: background-color 0.25s ease, border-color 0.25s ease;
+.academy-card {
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 1.15rem;
+  box-shadow: 0 6px 22px -12px rgba(27, 54, 93, 0.12);
 }
 
-header > div:first-child {
-    color: var(--accent-primary);
-    font-family: var(--font-heading);
+.academy-card-hover {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease;
 }
 
-#nav-menu {
-    background-color: var(--bg-header) !important;
-    border-color: var(--border-subtle) !important;
-    transition: background-color 0.25s ease, border-color 0.25s ease;
+.academy-card-hover:hover {
+  transform: translateY(-3px);
+  border-color: #9FB4D1;
+  box-shadow: 0 18px 34px -14px rgba(27, 54, 93, 0.2);
 }
 
-#nav-menu .nav-btn.text-sky-400 {
-    color: var(--accent-primary) !important;
+/* ==================== 英倫牛津學院徽章與按鈕 ==================== */
+/* 保留 class 名稱相容各模組，外觀重製為「牛津校徽膠囊徽章」 */
+.seal-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid rgba(27, 54, 93, 0.22);
+  color: var(--ink-primary);
+  background: linear-gradient(135deg, #EEF3FA 0%, #FFFFFF 100%);
+  border-radius: 9999px;
+  font-family: "Plus Jakarta Sans", "Noto Sans TC", sans-serif;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
-#nav-menu .nav-btn:hover {
-    color: var(--accent-hover) !important;
+.seal-stamp::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--accent-gilded);
+  flex-shrink: 0;
 }
 
-/* 各模組通用卡片容器（相容既有 inline style） */
-.theme-card,
-.lobby-card {
-    background: var(--bg-card) !important;
-    border-color: var(--border-color) !important;
-    color: var(--text-primary) !important;
-    transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.2s ease;
+.btn-storybook {
+  border-bottom: 3px solid rgba(15, 23, 42, 0.22);
+  transition: transform 0.12s ease, border-bottom-width 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
 }
 
-.lobby-card:hover {
-    border-color: var(--accent-primary) !important;
+.btn-storybook:hover {
+  filter: brightness(1.04);
+  box-shadow: 0 8px 18px -10px rgba(27, 54, 93, 0.35);
 }
 
-/* 非預設主題下微調標題強調色，維持高對比不破版 */
-html[data-theme="adventure"] h1,
-html[data-theme="cyber"] h1 {
-    color: var(--accent-primary) !important;
+.btn-storybook:active {
+  transform: translateY(1.5px);
+  border-bottom-width: 1.5px;
 }
 
-/* 輔助工具類別（供主題選擇器或新元件使用） */
-.theme-accent-text {
-    color: var(--accent-primary) !important;
+/* 桌機導覽：英倫學院膠囊分頁（6 大分頁精準留白不換行） */
+.desktop-nav-btn {
+  position: relative;
+  padding: 0.42rem 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  border-radius: 9999px;
+  transition: color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
 }
 
-.theme-accent-bg {
-    background-color: var(--accent-primary) !important;
-    color: var(--accent-contrast) !important;
+.desktop-nav-btn:hover {
+  color: var(--ink-primary);
+  background-color: var(--bg-paper-dark);
 }
 
-.theme-accent-soft {
-    background-color: var(--accent-soft) !important;
-    border-color: var(--accent-primary) !important;
-    color: var(--accent-primary) !important;
+.desktop-nav-btn.is-active {
+  color: #FFFFFF;
+  font-weight: 800;
+  background-color: var(--ink-primary);
+  box-shadow: 0 6px 14px -8px rgba(27, 54, 93, 0.6);
 }
 
-/* =========================================================
- * 共用測驗結算對話框（自動響應 html[data-theme] 配色與字型）
- * ========================================================= */
-@keyframes quizModalFadeIn {
-    from { opacity: 0; }
-    to { opacity: 1; }
+.desktop-nav-btn.is-active i {
+  color: #F4C96B;
+  opacity: 1;
 }
 
-@keyframes quizModalPopIn {
-    0% { opacity: 0; transform: translateY(16px) scale(0.94); }
-    100% { opacity: 1; transform: translateY(0) scale(1); }
+/* 英倫學院精裝橫幅 Banner */
+.hero-banner-wrap {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  border: 1.5px solid #CFD9E7;
+  background-color: #F5F7FA;
+  box-shadow: 0 18px 38px -22px rgba(27, 54, 93, 0.28);
+  min-height: 248px;
 }
 
-.quiz-result-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 80;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 1rem;
-    background: rgba(2, 6, 23, 0.78);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    animation: quizModalFadeIn 0.2s ease-out;
+/* 橫幅頂部經典牛津雙色細飾條（海軍藍＋蜂蜜金） */
+.hero-banner-wrap::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, #1B365D 0%, #2B4C7E 55%, #D49B35 82%, #C6362F 100%);
+  z-index: 20;
 }
 
-.quiz-result-dialog {
-    width: 100%;
-    max-width: 28rem;
-    background: var(--bg-card);
-    color: var(--text-primary);
-    border: 2px solid var(--border-color);
-    border-radius: 1.5rem;
-    padding: 1.5rem;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--accent-soft);
-    font-family: var(--font-sans);
-    display: flex;
-    flex-direction: column;
-    gap: 1.1rem;
-    animation: quizModalPopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+@media (min-width: 640px) {
+  .hero-banner-wrap {
+    height: 288px;
+    min-height: 288px;
+  }
+
+  html[data-font-scale="large"] .hero-banner-wrap {
+    height: auto !important;
+    min-height: 288px !important;
+  }
 }
 
-.quiz-result-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
+.hero-banner-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right center;
+  pointer-events: none;
 }
 
-.quiz-result-unit-tag {
-    font-size: 0.75rem;
-    font-weight: 700;
-    color: var(--text-secondary);
-    background: var(--bg-elevated);
-    border: 1px solid var(--border-color);
-    padding: 0.25rem 0.65rem;
-    border-radius: 9999px;
+.hero-banner-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(245, 247, 250, 0.97) 0%,
+    rgba(245, 247, 250, 0.9) 46%,
+    rgba(245, 247, 250, 0.2) 70%,
+    rgba(245, 247, 250, 0) 100%
+  );
+  pointer-events: none;
 }
 
-.quiz-result-rank-badge {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    font-weight: 900;
-    letter-spacing: 0.08em;
-    color: var(--accent-primary);
-    background: var(--accent-soft);
-    border: 1px solid var(--accent-primary);
-    padding: 0.2rem 0.6rem;
-    border-radius: 9999px;
+/* 語音按鈕微互動與播放動態 */
+.speak-btn {
+  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.quiz-result-hero {
-    text-align: center;
-    padding: 0.25rem 0;
+.speak-btn:active {
+  transform: scale(0.95);
 }
 
-.quiz-result-icon {
-    font-size: 3rem;
-    line-height: 1.1;
-    margin-bottom: 0.45rem;
+.speak-btn.is-speaking {
+  background-color: #E0EEFF !important;
+  border-color: #1B365D !important;
+  color: #1B365D !important;
+  box-shadow: 0 0 0 3px rgba(27, 54, 93, 0.18);
 }
 
-.quiz-result-title {
-    font-family: var(--font-heading);
-    font-size: 1.35rem;
-    font-weight: 900;
-    color: var(--accent-primary);
-    margin: 0;
-    line-height: 1.35;
+/* 進場微動畫 */
+@keyframes fadeSlideUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
-.quiz-result-subtitle {
-    font-size: 0.8rem;
-    color: var(--text-muted);
-    margin-top: 0.35rem;
-    line-height: 1.5;
+.animate-fade-in {
+  animation: fadeSlideUp 0.24s ease-out both;
 }
 
-.quiz-result-progress-wrap {
-    background: var(--bg-elevated);
-    border: 1px solid var(--border-subtle);
-    border-radius: 0.9rem;
-    padding: 0.75rem 0.9rem;
+/* 卡牌流光 */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
 }
 
-.quiz-result-progress-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 0.78rem;
-    color: var(--text-secondary);
-    margin-bottom: 0.45rem;
+.ssr-foil {
+  background: linear-gradient(110deg, #fef3c7 20%, #fde68a 40%, #ffffff 50%, #fde68a 60%, #fef3c7 80%);
+  background-size: 200% 100%;
+  animation: shimmer 2.6s infinite linear;
 }
 
-.quiz-result-progress-meta strong {
-    color: var(--accent-primary);
-    font-size: 0.95rem;
+/* 自訂捲軸 */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg-paper-dark); }
+::-webkit-scrollbar-thumb { background: #B8C6DA; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #8FA4C2; }
+
+/* ==================== 5 級文字與大字護眼系統 ==================== */
+:root,
+html[data-font-scale="standard"] {
+  --fs-page-title: 1.25rem;
+  --fs-section-title: 1.125rem;
+  --fs-desc: 0.875rem;
+  --fs-control: 0.875rem;
+  --fs-caption: 0.75rem;
+  --lh-desc: 1.65;
 }
 
-.quiz-result-progress-track {
-    width: 100%;
-    height: 0.55rem;
-    border-radius: 9999px;
-    background: rgba(148, 163, 184, 0.18);
-    overflow: hidden;
+@media (min-width: 640px) {
+  :root,
+  html[data-font-scale="standard"] {
+    --fs-page-title: 1.5rem;
+    --fs-section-title: 1.25rem;
+  }
 }
 
-.quiz-result-progress-fill {
-    height: 100%;
-    border-radius: 9999px;
-    background: linear-gradient(90deg, var(--accent-primary), var(--accent-hover));
-    transition: width 0.5s ease;
+html[data-font-scale="large"] {
+  --fs-page-title: 1.5rem;
+  --fs-section-title: 1.3125rem;
+  --fs-desc: 1rem;
+  --fs-control: 1rem;
+  --fs-caption: 0.875rem;
+  --lh-desc: 1.75;
 }
 
-.quiz-result-stats-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.6rem;
+@media (min-width: 640px) {
+  html[data-font-scale="large"] {
+    --fs-page-title: 1.75rem;
+    --fs-section-title: 1.5rem;
+    --fs-desc: 1.0625rem;
+    --fs-control: 1.0625rem;
+    --fs-caption: 0.9375rem;
+  }
 }
 
-.quiz-result-stat {
-    background: var(--bg-elevated);
-    border: 1px solid var(--border-color);
-    border-radius: 0.9rem;
-    padding: 0.7rem 0.5rem;
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-}
+.ui-page-title { font-size: var(--fs-page-title) !important; line-height: 1.35; }
+.ui-section-title { font-size: var(--fs-section-title) !important; line-height: 1.4; }
+.ui-desc { font-size: var(--fs-desc) !important; line-height: var(--lh-desc); }
+.ui-control { font-size: var(--fs-control) !important; line-height: 1.45; }
+.ui-caption { font-size: var(--fs-caption) !important; line-height: 1.55; }
 
-.quiz-result-stat-accent {
-    background: var(--accent-soft);
-    border-color: var(--accent-primary);
-}
-
-.quiz-result-stat-label {
-    font-size: 0.68rem;
-    color: var(--text-muted);
-    font-weight: 700;
-}
-
-.quiz-result-stat-val {
-    font-size: 1rem;
-    font-weight: 900;
-    color: var(--text-primary);
-}
-
-.quiz-result-stat-accent .quiz-result-stat-val {
-    color: var(--accent-primary);
-}
-
-.quiz-result-mono {
-    font-family: var(--font-mono);
-}
-
-.quiz-result-footer-meta {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 0.85rem;
-    font-size: 0.75rem;
-    color: var(--text-muted);
-    padding-top: 0.1rem;
-}
-
-.quiz-result-footer-meta strong {
-    color: var(--text-secondary);
-}
-
-.quiz-result-actions {
-    display: grid;
-    grid-template-columns: 1fr 1.25fr;
-    gap: 0.65rem;
-    padding-top: 0.25rem;
-}
-
-.quiz-result-btn-primary,
-.quiz-result-btn-secondary {
-    padding: 0.72rem 1rem;
-    border-radius: 0.85rem;
-    font-size: 0.875rem;
-    font-weight: 900;
-    font-family: var(--font-heading);
-    cursor: pointer;
-    transition: transform 0.15s ease, filter 0.15s ease, border-color 0.15s ease;
-}
-
-.quiz-result-btn-primary {
-    background: var(--accent-primary);
-    color: var(--accent-contrast);
-    border: 1px solid var(--accent-primary);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
-}
-
-.quiz-result-btn-primary:hover {
-    background: var(--accent-hover);
-    transform: translateY(-1px);
-}
-
-.quiz-result-btn-secondary {
-    background: var(--bg-elevated);
-    color: var(--text-secondary);
-    border: 1px solid var(--border-color);
-}
-
-.quiz-result-btn-secondary:hover {
-    border-color: var(--accent-primary);
-    color: var(--text-primary);
-}
-
-/* =========================================================
- * 系統總管制登入閘道（自動套用主題配色與字型）
- * ========================================================= */
-.access-gate-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 95;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 1rem;
-    background: rgba(2, 6, 23, 0.88);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    overflow-y: auto;
-    animation: quizModalFadeIn 0.2s ease-out;
-}
-
-.access-gate-card {
-    width: 100%;
-    max-width: 32rem;
-    margin: auto;
-    background: var(--bg-card);
-    color: var(--text-primary);
-    border: 2px solid var(--border-color);
-    border-radius: 1.5rem;
-    padding: 1.5rem;
-    box-shadow: 0 28px 65px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--accent-soft);
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    animation: quizModalPopIn 0.25s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.access-gate-badge {
-    display: inline-block;
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
-    font-weight: 900;
-    letter-spacing: 0.1em;
-    color: var(--accent-primary);
-    background: var(--accent-soft);
-    border: 1px solid var(--accent-primary);
-    padding: 0.2rem 0.6rem;
-    border-radius: 9999px;
-}
-
-.access-gate-title {
-    font-family: var(--font-heading);
-    font-size: 1.35rem;
-    font-weight: 900;
-    color: var(--text-primary);
-    margin: 0;
-}
-
-.access-gate-subtitle {
-    font-size: 0.8rem;
-    color: var(--text-muted);
-}
-
-.access-gate-section {
-    background: var(--bg-elevated);
-    border: 1px solid var(--border-color);
-    border-radius: 1rem;
-    padding: 1rem;
-}
-
-.access-gate-line-box {
-    background: rgba(16, 185, 129, 0.08);
-    border: 1px solid rgba(16, 185, 129, 0.35);
-    border-radius: 1rem;
-    padding: 0.9rem 1rem;
-}
-
-.access-gate-btn-primary {
-    background: var(--accent-primary);
-    color: var(--accent-contrast);
-    font-family: var(--font-heading);
-}
-
-.access-gate-btn-primary:hover {
-    background: var(--accent-hover);
-}
-
-.access-gate-btn-primary:disabled {
-    opacity: 0.6;
-    cursor: wait;
-}
+html[data-font-scale="large"] #app-view .text-\[10px\]:not(i),
+html[data-font-scale="large"] [id$="-modal"] .text-\[10px\]:not(i) { font-size: 0.75rem !important; line-height: 1.45 !important; }
+html[data-font-scale="large"] #app-view .text-\[11px\]:not(i),
+html[data-font-scale="large"] [id$="-modal"] .text-\[11px\]:not(i) { font-size: 0.875rem !important; line-height: 1.55 !important; }
+html[data-font-scale="large"] #app-view .text-xs:not(i),
+html[data-font-scale="large"] [id$="-modal"] .text-xs:not(i) { font-size: 0.9375rem !important; line-height: 1.55 !important; }
+html[data-font-scale="large"] #app-view .text-sm:not(i),
+html[data-font-scale="large"] [id$="-modal"] .text-sm:not(i) { font-size: 1.0625rem !important; line-height: 1.65 !important; }
+html[data-font-scale="large"] #app-view .text-base:not(i),
+html[data-font-scale="large"] [id$="-modal"] .text-base:not(i) { font-size: 1.1875rem !important; line-height: 1.65 !important; }
+html[data-font-scale="large"] #app-view .text-lg:not(i),
+html[data-font-scale="large"] [id$="-modal"] .text-lg:not(i) { font-size: 1.3125rem !important; line-height: 1.5 !important; }

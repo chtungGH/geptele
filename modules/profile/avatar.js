@@ -1,4 +1,4 @@
-// modules/profile/avatar.js
+﻿// modules/profile/avatar.js
 // 帳號資訊、序號切換與分組牌疊頭像挑選器子模組（含預選與確定／取消機制）
 
 const FALLBACK_AVATARS = [
@@ -209,38 +209,39 @@ export function renderAvatarSection(container, state) {
                 transform: translateX(5px) scale(var(--tail-scale, 0.9));
             }
         </style>
-        <div class="theme-card p-5 rounded-2xl border border-slate-700 shadow-sm space-y-4" style="background: #1e293b; color: #f8fafc;">
+        <div class="academy-card p-5 space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div class="flex items-center space-x-4">
                     <img id="prof-avatar-img" src="${activeAvatar.imageUrl}" alt="${activeAvatar.AvatarName || "頭像"}"
-                         class="w-16 h-16 rounded-2xl object-cover border-2 border-sky-400/70 bg-slate-900 shadow-lg shrink-0" />
+                         onerror="this.src='./assets/img/oxford/mascot-corgi.jpg'"
+                         class="w-16 h-16 rounded-2xl object-cover border-2 border-amber-300 bg-paperDark shadow-sm shrink-0" />
                     <div>
                         <div class="flex items-center flex-wrap gap-2">
-                            <h3 id="prof-buyer-name" class="font-black text-lg text-slate-100">${buyer}</h3>
-                            <span id="prof-status-badge" class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">${status}</span>
-                            <span id="prof-avatar-name" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40">${activeAvatar.AvatarName || activeAvatar.id}</span>
+                            <h3 id="prof-buyer-name" class="font-serif font-black text-lg text-indigoInk">${buyer}</h3>
+                            <span id="prof-status-badge" class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-jade border border-emerald-300">${status}</span>
+                            <span id="prof-avatar-name" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-paperDark text-indigoInk border border-[#CFD9E7]">${activeAvatar.AvatarName || activeAvatar.id}</span>
                         </div>
-                        <p class="text-xs text-slate-400 mt-1">
-                            授權序號：<span id="prof-license-text" class="font-mono font-bold text-sky-300">${state.licenseKey}</span>
-                            ${pickerUI.flashMessage ? `<span id="avatar-save-status" class="ml-2 text-xs font-bold text-emerald-400">${pickerUI.flashMessage}</span>` : `<span id="avatar-save-status" class="ml-2 text-xs font-bold text-emerald-400"></span>`}
+                        <p class="text-xs text-mutedText mt-1 font-bold">
+                            授權序號：<span id="prof-license-text" class="font-mono font-black text-indigoInk">${state.licenseKey}</span>
+                            ${pickerUI.flashMessage ? `<span id="avatar-save-status" class="ml-2 text-xs font-bold text-jade">${pickerUI.flashMessage}</span>` : `<span id="avatar-save-status" class="ml-2 text-xs font-bold text-jade"></span>`}
                         </p>
                     </div>
                 </div>
 
                 <div class="flex items-center flex-wrap gap-2">
                     <button type="button" id="toggle-avatar-picker-btn"
-                        class="px-3.5 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs rounded-xl transition cursor-pointer shadow">
-                        ${pickerUI.isOpen ? "✕ 收起挑選器" : "🎨 挑選頭像"}
+                        class="px-3.5 py-2 bg-indigoInk hover:bg-indigoLight text-white font-bold text-xs rounded-xl transition cursor-pointer shadow-sm">
+                        ${pickerUI.isOpen ? "✕ 收起挑選器" : "挑選專屬頭像"}
                     </button>
                     <button type="button" id="switch-account-btn"
-                        class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-600 transition cursor-pointer">
-                        ${window.AccessGate?.isTrialMode?.() ? "🔑 輸入序號開通" : "🚪 登出帳號"}
+                        class="px-3.5 py-2 bg-paperDark hover:bg-stone-200 text-indigoInk font-bold text-xs rounded-xl border border-[#CFD9E7] transition cursor-pointer">
+                        ${window.AccessGate?.isTrialMode?.() ? "輸入序號開通" : "切換 / 登出序號"}
                     </button>
                 </div>
             </div>
 
             <!-- 分組牌疊頭像挑選器面板 -->
-            <div id="avatar-picker-panel" class="${pickerUI.isOpen ? "" : "hidden"} bg-slate-900/95 p-4 rounded-2xl border border-slate-700 space-y-3.5">
+            <div id="avatar-picker-panel" class="${pickerUI.isOpen ? "" : "hidden"} bg-paper p-4 rounded-2xl border border-[#CFD9E7] space-y-3.5">
                 <!-- 第一層：各系列牌疊卡（系列名 → 疊起頭像 → 拉開） -->
                 <div id="avatar-group-list" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                     ${groupDecksHtml}

@@ -1,235 +1,267 @@
-// assets/js/quizResultModal.js
-// 共用測驗結算對話框：自動套用目前主題配色、字型與主題口吻文案
+﻿// assets/js/quizResultModal.js?v=20261210d
+// 英倫牛津學院風測驗結算彈窗（精簡頂部高度＋本回合彙整表＋勾選納入熟練庫＋單字詳解＋發音按鈕）
 
-const THEME_RESULT_COPY = {
-    default: {
-        perfectTitle: "滿分通關！太厲害了！",
-        greatTitle: "表現優異！完成本輪特訓",
-        goodTitle: "順利完成本輪練習！",
-        keepGoingTitle: "完成練習，繼續加油！",
-        gameOverTitle: "生命值耗盡！挑戰結束",
-        syncHint: "成績與積點已自動同步至個人學習檔案。",
-        alreadyScoredHint: "本篇文章先前已計分，本次不重複發放點數。",
-        backLobbyBtn: "返回大廳"
-    },
-    adventure: {
-        perfectTitle: "傳說級完美通關！",
-        greatTitle: "漂亮的試煉戰績！",
-        goodTitle: "試煉完成，冒險者穩步前行！",
-        keepGoingTitle: "試煉結束，整裝再出發！",
-        gameOverTitle: "體力耗盡！返回營地休整",
-        syncHint: "戰利品積點與試煉次數已寫入冒險者日誌。",
-        alreadyScoredHint: "此秘境卷軸已完成過計分，本次不重複發放獎勵。",
-        backLobbyBtn: "返回公會"
-    },
-    cyber: {
-        perfectTitle: "S-RANK // 零失誤通關",
-        greatTitle: "A+ 評級 // 訓練協議完成",
-        goodTitle: "SYNC OK // 完成本輪訓練",
-        keepGoingTitle: "訓練結束 // 建議再次掃描複習",
-        gameOverTitle: "護盾歸零 // 挑戰連線中止",
-        syncHint: "數據積點與練習紀錄已同步至系統檔案。",
-        alreadyScoredHint: "此文本節點已領取過獎勵，本次不重複計點。",
-        backLobbyBtn: "返回中樞"
-    }
-};
+import { escapeHtml, renderSpeakBtnHtml } from "./firebaseConfig.js?v=20261210d";
+import { renderWordDetailBtnHtml } from "./wordDetailModal.js?v=20261210d";
+import { confirmCommitMasteredModal, getWordText, getWordZh, getWordPos } from "./wordMastery.js?v=20261210d";
 
-function getActiveThemeId() {
-    const domTheme = document.documentElement?.dataset?.theme;
-    if (domTheme && THEME_RESULT_COPY[domTheme]) return domTheme;
-    const storeTheme = window.UserStore?.getTheme?.();
-    if (storeTheme && THEME_RESULT_COPY[storeTheme]) return storeTheme;
-    return "default";
-}
-
-function escapeHtml(str) {
-    return String(str ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-}
-
+/**
+ * 顯示測驗結算與本回合熟練庫彙整勾選彈窗
+ * @param {object} options
+ * @param {Array<{item:object, isCorrect:boolean, correctTimes:number, threshold:number, alreadyMastered?:boolean}>} [options.testedItems]
+ * @param {(selectedIdKeys:string[])=>Promise<void>|void} [options.onCommitMastered]
+ */
 export function showQuizResultModal(options = {}) {
-    const {
-        unitName = "測驗練習",
-        mode = "normal", // "normal" | "infinite" | "reading"
-        score = 0,
-        wrongCount = 0,
-        totalQuestions = 0,
-        scorePercent = null,
-        earnedPoints = 0,
-        alreadySubmitted = false,
-        primaryText = "再練一次",
-        secondaryText = null,
-        onPrimary = null,
-        onSecondary = null
-    } = options;
+  const {
+    unitName = "GEPT 測驗練習",
+    mode = "normal",
+    score = 0,
+    wrongCount = 0,
+    totalQuestions = 0,
+    scorePercent = null,
+    earnedPoints = 0,
+    alreadySubmitted = false,
+    libraryName = "全系統題庫",
+    testedItems = [],
+    primaryText = "再練一輪",
+    secondaryText = "返回測驗大廳",
+    onCommitMastered = null,
+    onPrimary = null,
+    onSecondary = null
+  } = options;
 
-    const existing = document.getElementById("quiz-result-modal");
-    if (existing) existing.remove();
+  const existing = document.getElementById("quiz-result-modal");
+  if (existing) existing.remove();
 
-    const themeId = getActiveThemeId();
-    const copy = THEME_RESULT_COPY[themeId] || THEME_RESULT_COPY.default;
+  const total = totalQuestions > 0 ? totalQuestions : Math.max(score + wrongCount, score);
+  const accuracy = scorePercent !== null
+    ? Math.max(0, Math.min(100, Math.round(Number(scorePercent) || 0)))
+    : (total > 0 ? Math.round((score / total) * 100) : 0);
 
-    const total = totalQuestions > 0 ? totalQuestions : Math.max(score + wrongCount, score);
-    const accuracy = scorePercent !== null
-        ? Math.max(0, Math.min(100, Math.round(Number(scorePercent) || 0)))
-        : (total > 0 ? Math.round((score / total) * 100) : 0);
+  // 去重保留最後一次作答狀態
+  const dedupMap = new Map();
+  (testedItems || []).forEach((entry) => {
+    if (entry?.item?._idKey) dedupMap.set(entry.item._idKey, entry);
+  });
+  const reviewList = [...dedupMap.values()];
+  const hasReviewList = reviewList.length > 0 && typeof onCommitMastered === "function";
+  const readyCount = reviewList.filter((e) => !e.alreadyMastered && e.correctTimes >= e.threshold).length;
 
-    let icon = "✨";
-    let headline = copy.goodTitle;
-    let rankBadge = "PASS";
+  let iconClass = "fa-solid fa-star text-amber-300";
+  let headline = "完成本輪練習！";
 
-    if (mode === "infinite") {
-        icon = score >= 10 ? "🔥" : "💔";
-        headline = copy.gameOverTitle;
-        rankBadge = score >= 15 ? "LEGEND" : score >= 8 ? "GREAT" : "ENDLESS";
-    } else if (accuracy === 100 && total > 0) {
-        icon = "🏆";
-        headline = copy.perfectTitle;
-        rankBadge = "PERFECT";
-    } else if (accuracy >= 80) {
-        icon = "🎉";
-        headline = copy.greatTitle;
-        rankBadge = "GREAT";
-    } else if (accuracy >= 50) {
-        icon = "✨";
-        headline = copy.goodTitle;
-        rankBadge = "GOOD";
-    } else {
-        icon = "💪";
-        headline = copy.keepGoingTitle;
-        rankBadge = "KEEP GOING";
+  if (mode === "infinite") {
+    iconClass = score >= 10 ? "fa-solid fa-fire text-amber-300" : "fa-solid fa-heart-crack text-rose-300";
+    headline = "挑戰結束！";
+  } else if (accuracy === 100 && total > 0) {
+    iconClass = "fa-solid fa-trophy text-amber-300";
+    headline = "滿分通關！太厲害了！";
+  } else if (accuracy >= 80) {
+    iconClass = "fa-solid fa-award text-emerald-300";
+    headline = "表現優異！完成特訓";
+  } else if (accuracy >= 50) {
+    iconClass = "fa-solid fa-sparkles text-amber-200";
+    headline = "順利完成本輪練習！";
+  } else {
+    iconClass = "fa-solid fa-book-open text-sky-200";
+    headline = "完成練習，繼續加油！";
+  }
+
+  if (accuracy >= 60 || score >= 5) window.SoundFX?.playVictory?.();
+  else window.SoundFX?.playCoin?.();
+
+  const storeSnap = window.UserStore?.getState?.();
+  const currentTotalPoints = Number(storeSnap?.profile?.points ?? 0);
+  const pointsText = alreadySubmitted ? "+0" : `+${Number(earnedPoints) || 0}`;
+
+  const reviewSectionHtml = hasReviewList ? `
+    <div class="text-left space-y-2 p-3 rounded-2xl bg-paper border border-[#CFD9E7]">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#D8E0EB]">
+        <div class="text-xs font-black text-indigoInk flex items-center gap-1.5">
+          <i class="fa-solid fa-clipboard-check text-jade"></i>
+          <span>本回合彙整（${reviewList.length} 字）・勾選納入「${escapeHtml(libraryName)}」熟練庫</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-1 text-[11px] font-black">
+          <button type="button" id="qrm-sel-all" class="px-2 py-0.5 rounded-lg bg-white border border-[#CFD9E7] hover:border-indigoInk text-indigoInk cursor-pointer">全選</button>
+          <button type="button" id="qrm-sel-none" class="px-2 py-0.5 rounded-lg bg-white border border-[#CFD9E7] hover:border-cinnabar text-mutedText hover:text-cinnabar cursor-pointer">全取消</button>
+          <button type="button" id="qrm-sel-ready" class="px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-300 text-jade hover:bg-emerald-100 cursor-pointer">僅已達標 (${readyCount})</button>
+        </div>
+      </div>
+
+      <div id="qrm-review-list" class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-1">
+        ${reviewList.map((entry) => {
+          const it = entry.item;
+          const word = getWordText(it);
+          const zh = getWordZh(it);
+          const pos = getWordPos(it);
+          const reached = !entry.alreadyMastered && entry.correctTimes >= entry.threshold;
+          const defaultChecked = reached;
+          return `
+            <div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border transition ${
+              entry.alreadyMastered
+                ? "bg-slate-100 border-[#D8E0EB] opacity-75"
+                : reached
+                  ? "bg-emerald-50/80 border-emerald-300"
+                  : "bg-white border-[#D8E0EB]"
+            }">
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                  entry.isCorrect ? "bg-emerald-100 text-jade" : "bg-rose-100 text-cinnabar"
+                }">
+                  <i class="fa-solid ${entry.isCorrect ? "fa-check" : "fa-xmark"}"></i>
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="font-black text-sm text-indigoInk">${escapeHtml(word)}</span>
+                    ${pos ? `<span class="text-[10px] font-mono text-mutedText">${escapeHtml(pos)}</span>` : ""}
+                    ${entry.alreadyMastered
+                      ? `<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">已在熟練庫</span>`
+                      : reached
+                        ? `<span class="px-1.5 py-0.5 rounded bg-jade text-white text-[10px] font-black">達標 ${entry.correctTimes}/${entry.threshold}</span>`
+                        : `<span class="text-[10px] font-bold text-mutedText">${entry.correctTimes}/${entry.threshold}次</span>`}
+                    ${zh ? `<span class="text-[11px] text-mutedText truncate max-w-[160px] sm:max-w-[220px]">${escapeHtml(zh)}</span>` : ""}
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${renderSpeakBtnHtml(word, { size: "xs", title: `朗讀 ${word}` })}
+                ${renderWordDetailBtnHtml(it._idKey, { word, label: "詳解", size: "xs" })}
+                ${entry.alreadyMastered ? `
+                  <span class="text-[11px] font-bold text-mutedText px-1">已熟練</span>
+                ` : `
+                  <label class="flex items-center gap-1 text-[11px] font-black cursor-pointer ${reached ? "text-jade" : "text-indigoInk"} pl-0.5">
+                    <input
+                      type="checkbox"
+                      class="qrm-master-cb w-4 h-4 accent-jade cursor-pointer"
+                      data-idkey="${escapeHtml(it._idKey)}"
+                      data-ready="${reached ? "1" : "0"}"
+                      ${defaultChecked ? "checked" : ""}
+                    />
+                    <span class="hidden sm:inline">熟練</span>
+                  </label>
+                `}
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+
+      <div class="px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-black text-amber-950 flex flex-wrap items-center justify-between gap-2">
+        <span><i class="fa-solid fa-layer-group text-amber-600 mr-1"></i>已勾選納入熟練：<strong id="qrm-checked-count" class="text-cinnabar">${readyCount}</strong> 字</span>
+        <span class="font-bold text-amber-800">確認離開時套用（總點數 ${currentTotalPoints} pts）</span>
+      </div>
+    </div>
+  ` : `
+    <div class="text-center text-xs text-mutedText font-bold">
+      成績與積點已自動同步（目前總點數 <strong class="text-indigoInk">${currentTotalPoints}</strong> pts）
+    </div>
+  `;
+
+  return new Promise((resolve) => {
+    const modal = document.createElement("div");
+    modal.id = "quiz-result-modal";
+    modal.className = "fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+
+    modal.innerHTML = `
+      <div class="bg-white rounded-3xl ${hasReviewList ? "max-w-2xl" : "max-w-md"} w-full border border-[#CFD9E7] shadow-2xl overflow-hidden animate-fade-in my-auto max-h-[94vh] flex flex-col">
+        <!-- 精簡單列頂部標頭＋內嵌成績摘要（省下大量上方垂直空間） -->
+        <div class="bg-gradient-to-r from-indigoInk via-indigoLight to-slate-800 px-4 sm:px-5 py-3 text-white shrink-0 flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-white/15 border border-amber-300/60 flex items-center justify-center text-base shrink-0">
+              <i class="${iconClass}"></i>
+            </div>
+            <div class="min-w-0">
+              <h3 class="font-serif text-base sm:text-lg font-black leading-tight truncate">${escapeHtml(headline)}</h3>
+              <div class="text-[11px] text-white/80 font-bold truncate">${escapeHtml(unitName)}${libraryName ? ` · ${escapeHtml(libraryName)}` : ""}</div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5 text-xs font-black shrink-0">
+            <span class="px-2.5 py-1 rounded-xl bg-white/15 border border-white/20">
+              答對 <strong class="text-amber-300">${score}</strong>${mode === "infinite" ? "" : `/${total}`}
+            </span>
+            <span class="px-2.5 py-1 rounded-xl bg-white/15 border border-white/20">
+              ${mode === "infinite" ? `錯 <strong class="text-rose-200">${wrongCount}</strong>` : `<strong class="text-emerald-300">${accuracy}%</strong>`}
+            </span>
+            <span class="px-2.5 py-1 rounded-xl bg-amber-400 text-indigoInk">
+              ${pointsText} pts
+            </span>
+          </div>
+        </div>
+
+        <div class="p-3.5 sm:p-4 space-y-3 overflow-y-auto">
+          ${reviewSectionHtml}
+
+          <div class="flex flex-col sm:flex-row gap-2 pt-0.5">
+            <button type="button" id="qrm-secondary" class="flex-1 py-2.5 rounded-xl bg-paperDark hover:bg-slate-200 text-indigoInk font-bold text-sm border border-[#CFD9E7] cursor-pointer transition">
+              ${hasReviewList ? `確認勾選並${escapeHtml(secondaryText)}` : escapeHtml(secondaryText)}
+            </button>
+            <button type="button" id="qrm-primary" class="flex-1 py-2.5 rounded-xl bg-indigoInk hover:bg-indigoLight text-white font-black text-sm shadow cursor-pointer btn-storybook">
+              ${hasReviewList ? `確認勾選並${escapeHtml(primaryText)}` : escapeHtml(primaryText)}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const getCheckedIds = () =>
+      [...modal.querySelectorAll(".qrm-master-cb:checked")].map((cb) => cb.getAttribute("data-idkey")).filter(Boolean);
+
+    const updateCheckedCount = () => {
+      const cntEl = modal.querySelector("#qrm-checked-count");
+      if (cntEl) cntEl.textContent = String(getCheckedIds().length);
+    };
+
+    if (hasReviewList) {
+      modal.querySelectorAll(".qrm-master-cb").forEach((cb) => { cb.onchange = updateCheckedCount; });
+      modal.querySelector("#qrm-sel-all").onclick = () => {
+        modal.querySelectorAll(".qrm-master-cb").forEach((cb) => { cb.checked = true; });
+        updateCheckedCount();
+      };
+      modal.querySelector("#qrm-sel-none").onclick = () => {
+        modal.querySelectorAll(".qrm-master-cb").forEach((cb) => { cb.checked = false; });
+        updateCheckedCount();
+      };
+      modal.querySelector("#qrm-sel-ready").onclick = () => {
+        modal.querySelectorAll(".qrm-master-cb").forEach((cb) => {
+          cb.checked = cb.getAttribute("data-ready") === "1";
+        });
+        updateCheckedCount();
+      };
     }
 
-    const storeSnap = window.UserStore?.getState?.();
-    const currentTotalPoints = storeSnap?.profile?.points;
-    const currentTotalPractice = storeSnap?.profile?.practiceStats?.totalCount;
+    let committing = false;
+    const finalizeAndRun = async (actionName, cb) => {
+      if (committing) return;
+      if (hasReviewList) {
+        const picked = getCheckedIds();
+        if (picked.length > 0) {
+          const pickedNames = picked.map((id) => getWordText(dedupMap.get(id)?.item) || id);
+          const ok = await confirmCommitMasteredModal(pickedNames, libraryName);
+          if (!ok) return;
+        }
+        committing = true;
+        try {
+          if (picked.length > 0) await onCommitMastered(picked);
+        } finally {
+          modal.remove();
+          resolve(actionName);
+          if (typeof cb === "function") cb();
+        }
+        return;
+      }
+      committing = true;
+      modal.remove();
+      resolve(actionName);
+      if (typeof cb === "function") cb();
+    };
 
-    const primaryLabel = primaryText || "確定";
-    const secondaryLabel = secondaryText || copy.backLobbyBtn;
-    const pointsText = alreadySubmitted ? "+0" : `+${Number(earnedPoints) || 0}`;
-    const subHint = alreadySubmitted ? copy.alreadyScoredHint : copy.syncHint;
+    modal.querySelector("#qrm-primary").onclick = () => finalizeAndRun("primary", onPrimary);
+    modal.querySelector("#qrm-secondary").onclick = () => finalizeAndRun("secondary", onSecondary);
 
-    return new Promise((resolve) => {
-        const modal = document.createElement("div");
-        modal.id = "quiz-result-modal";
-        modal.className = "quiz-result-backdrop";
-        modal.setAttribute("role", "dialog");
-        modal.setAttribute("aria-modal", "true");
-
-        modal.innerHTML = `
-            <div class="quiz-result-dialog">
-                <div class="quiz-result-header">
-                    <span class="quiz-result-unit-tag">${escapeHtml(unitName)}</span>
-                    <span class="quiz-result-rank-badge">${escapeHtml(rankBadge)}</span>
-                </div>
-
-                <div class="quiz-result-hero">
-                    <div class="quiz-result-icon">${icon}</div>
-                    <h3 class="quiz-result-title">${escapeHtml(headline)}</h3>
-                    <p class="quiz-result-subtitle">${escapeHtml(subHint)}</p>
-                </div>
-
-                <!-- 正確率進度條 -->
-                <div class="quiz-result-progress-wrap">
-                    <div class="quiz-result-progress-meta">
-                        <span>${mode === "reading" ? "測驗分數" : "本次正確率"}</span>
-                        <strong class="quiz-result-mono">${accuracy}${mode === "reading" ? " 分" : "%"}</strong>
-                    </div>
-                    <div class="quiz-result-progress-track">
-                        <div class="quiz-result-progress-fill" style="width: ${accuracy}%;"></div>
-                    </div>
-                </div>
-
-                <!-- 數據摘要三欄卡 -->
-                <div class="quiz-result-stats-grid">
-                    <div class="quiz-result-stat">
-                        <span class="quiz-result-stat-label">${mode === "infinite" ? "答對題數" : "答對 / 總題"}</span>
-                        <strong class="quiz-result-stat-val quiz-result-mono">
-                            ${mode === "infinite" ? `${score} 題` : `${score} / ${total}`}
-                        </strong>
-                    </div>
-                    <div class="quiz-result-stat quiz-result-stat-accent">
-                        <span class="quiz-result-stat-label">本次獲得</span>
-                        <strong class="quiz-result-stat-val quiz-result-mono">${pointsText} 點</strong>
-                    </div>
-                    <div class="quiz-result-stat">
-                        <span class="quiz-result-stat-label">${mode === "infinite" ? "答錯題數" : "目前總點數"}</span>
-                        <strong class="quiz-result-stat-val quiz-result-mono">
-                            ${mode === "infinite"
-                                ? `${wrongCount} 題`
-                                : (currentTotalPoints !== undefined ? `${currentTotalPoints} 點` : `${score} 分`)}
-                        </strong>
-                    </div>
-                </div>
-
-                ${currentTotalPractice !== undefined ? `
-                    <div class="quiz-result-footer-meta">
-                        <span>累計總練習：<strong class="quiz-result-mono">${currentTotalPractice}</strong> 次</span>
-                        ${currentTotalPoints !== undefined && mode === "infinite"
-                            ? `<span>目前總點數：<strong class="quiz-result-mono">${currentTotalPoints}</strong> 點</span>`
-                            : ""}
-                    </div>
-                ` : ""}
-
-                <div class="quiz-result-actions">
-                    <button type="button" id="quiz-result-secondary-btn" class="quiz-result-btn-secondary">
-                        ${escapeHtml(secondaryLabel)}
-                    </button>
-                    <button type="button" id="quiz-result-primary-btn" class="quiz-result-btn-primary">
-                        ${escapeHtml(primaryLabel)}
-                    </button>
-                </div>
-            </div>
-        `;
-
-        const cleanup = (action) => {
-            document.removeEventListener("keydown", handleKeydown);
-            modal.remove();
-            resolve(action);
-        };
-
-        const handleKeydown = (e) => {
-            if (e.key === "Escape") {
-                cleanup("dismiss");
-            } else if (e.key === "Enter") {
-                if (typeof onPrimary === "function") onPrimary();
-                cleanup("primary");
-            }
-        };
-
-        modal.addEventListener("click", (e) => {
-            if (e.target === modal) {
-                if (typeof onPrimary === "function") onPrimary();
-                cleanup("backdrop");
-            }
-        });
-
-        const primaryBtn = modal.querySelector("#quiz-result-primary-btn");
-        const secondaryBtn = modal.querySelector("#quiz-result-secondary-btn");
-
-        primaryBtn.onclick = () => {
-            if (typeof onPrimary === "function") onPrimary();
-            cleanup("primary");
-        };
-
-        secondaryBtn.onclick = () => {
-            if (typeof onSecondary === "function") {
-                onSecondary();
-            } else {
-                window.location.hash = "lobby";
-            }
-            cleanup("secondary");
-        };
-
-        document.addEventListener("keydown", handleKeydown);
-        document.body.appendChild(modal);
-        primaryBtn.focus();
-    });
-}
-
-if (typeof window !== "undefined") {
-    window.showQuizResultModal = showQuizResultModal;
+    document.body.appendChild(modal);
+  });
 }
