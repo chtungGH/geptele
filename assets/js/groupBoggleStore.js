@@ -12,7 +12,7 @@ import {
   saveSandboxRootForTrade,
   canUserManageGroups,
   pushGroupFeed
-} from "./groupStore.js?v=20261212a";
+} from "./groupStore.js?v=20261212b";
 import { calcBoggleWordScore } from "./boggleEngine.js?v=20261212a";
 
 export const COOP_MILESTONES = [

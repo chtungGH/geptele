@@ -24,7 +24,7 @@ import {
   claimCoopClearReward,
   buildCoopContributorRank
 } from "../../assets/js/groupCoopGamesStore.js?v=20261212a";
-import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261212a";
+import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261212b";
 
 function reconstructGrid(gridFlat, size) {
   const s = Number(size || 11);

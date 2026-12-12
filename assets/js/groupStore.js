@@ -38,6 +38,79 @@ export const FEED_REACTION_PRESETS = [
 
 let usingLocalSandbox = false;
 let sandboxNoticeReason = "";
+let cachedLicenseAccess = null;
+
+function parseGroupRoleString(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "admin" || s === "管理者" || s === "管理員" || s === "管理人") return "admin";
+  if (s === "teacher" || s === "老師" || s === "組長" || s === "導師") return "teacher";
+  return "student";
+}
+
+/**
+ * 讀取目前正式授權序號於 Firebase licenses/{uid} 的共學權限設定：
+ * - 小組開通 (groupEnabled)
+ * - 小組身分 (groupRole: admin / teacher / student)
+ * - 小隊邀請碼 (defaultInviteCode)
+ */
+export async function resolveGroupLicenseAccess(db = getFirebaseDb()) {
+  const actor = getCurrentActorIdentity();
+  const uid = actor.uid;
+
+  // 試用帳號或本機開發環境維持沙盒全權限體驗
+  if (isTrialMode() || isLocalDevHost() || !uid || uid === "50TEST" || uid === "GUEST") {
+    const r = getSandboxPreviewRole();
+    cachedLicenseAccess = {
+      uid,
+      isSandbox: true,
+      groupEnabled: true,
+      groupRole: r,
+      defaultInviteCode: ""
+    };
+    return cachedLicenseAccess;
+  }
+
+  let groupEnabled = false;
+  let groupRole = "student";
+  let defaultInviteCode = "";
+
+  if (db) {
+    try {
+      const snap = await db.ref(`${DB_PATHS.LICENSES}/${uid}`).once("value");
+      if (snap.exists()) {
+        const lic = snap.val() || {};
+        const role = parseGroupRoleString(lic.groupRole);
+        const explicitlyDisabled = lic.groupEnabled === false;
+        const enabledByFlag = lic.groupEnabled === true || lic.isGroupAdmin === true || lic.betaGroups === true;
+        groupEnabled = !explicitlyDisabled && enabledByFlag;
+        groupRole = groupEnabled ? role : "student";
+        defaultInviteCode = String(lic.defaultInviteCode || lic.groupInviteCode || "")
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, "")
+          .slice(0, 8);
+      }
+    } catch {}
+  }
+
+  cachedLicenseAccess = {
+    uid,
+    isSandbox: false,
+    groupEnabled,
+    groupRole,
+    defaultInviteCode
+  };
+  return cachedLicenseAccess;
+}
+
+export function getCachedGroupLicenseAccess() {
+  const uid = getCurrentActorIdentity().uid;
+  if (cachedLicenseAccess && cachedLicenseAccess.uid === uid) return cachedLicenseAccess;
+  if (isTrialMode() || isLocalDevHost() || !uid || uid === "50TEST" || uid === "GUEST") {
+    return { uid, isSandbox: true, groupEnabled: true, groupRole: getSandboxPreviewRole(), defaultInviteCode: "" };
+  }
+  return { uid, isSandbox: false, groupEnabled: false, groupRole: "student", defaultInviteCode: "" };
+}
 
 export function getTaipeiDateParts(ms = Date.now()) {
   const dt = new Date(Number(ms || Date.now()) + TAIPEI_OFFSET_MS);
@@ -129,12 +202,18 @@ export function setSandboxPreviewRole(role = "admin") {
 }
 
 export function canUserCreateGroup() {
-  return getSandboxPreviewRole() === "admin";
+  if (isUsingLocalSandbox()) return getSandboxPreviewRole() === "admin";
+  const acc = getCachedGroupLicenseAccess();
+  return Boolean(acc.groupEnabled && acc.groupRole === "admin");
 }
 
 export function canUserManageGroups() {
-  const r = getSandboxPreviewRole();
-  return r === "admin" || r === "teacher";
+  if (isUsingLocalSandbox()) {
+    const r = getSandboxPreviewRole();
+    return r === "admin" || r === "teacher";
+  }
+  const acc = getCachedGroupLicenseAccess();
+  return Boolean(acc.groupEnabled && (acc.groupRole === "admin" || acc.groupRole === "teacher"));
 }
 
 export function getCurrentMemberRoleKey() {
@@ -330,14 +409,22 @@ export function subscribeGroup(groupId, cb, db = getFirebaseDb()) {
   return () => { try { ref.off("value", onVal); } catch {} };
 }
 
-export async function createGroup({ name, desc = "" } = {}, db = getFirebaseDb()) {
+export async function createGroup({ name, desc = "", preferredInviteCode = "" } = {}, db = getFirebaseDb()) {
   const actor = getCurrentActorIdentity();
   const cleanName = String(name || "").trim().slice(0, 24);
   if (!cleanName) throw new Error("請輸入共學小組名稱");
 
   const now = Date.now();
   const groupId = generateId("grp");
-  const inviteCode = generateInviteCode();
+  let inviteCode = String(preferredInviteCode || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  if (inviteCode.length < 4) {
+    inviteCode = generateInviteCode();
+  } else if (!shouldUseSandbox(actor.uid) && db) {
+    try {
+      const existing = await db.ref(`${DB_PATHS.GROUP_INVITES}/${inviteCode}`).once("value");
+      if (existing.exists()) inviteCode = generateInviteCode();
+    } catch {}
+  }
   const wkKey = getTaipeiWeekKey(now);
   const moKey = getTaipeiMonthKey(now);
 

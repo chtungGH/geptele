@@ -8,6 +8,8 @@
 
 import {
   DB_PATHS,
+  LINE_SUPPORT_ID,
+  LINE_SUPPORT_URL,
   escapeHtml,
   getFirebaseDb,
   speakEnglish,
@@ -42,6 +44,8 @@ import {
   setSandboxPreviewRole,
   canUserCreateGroup,
   canUserManageGroups,
+  resolveGroupLicenseAccess,
+  getCachedGroupLicenseAccess,
   getMemberRoleLabel,
   seedDemoSandboxTeammates,
   loadUserGroupIds,
@@ -62,7 +66,7 @@ import {
   updateMemberWishlist,
   getSavedActiveGroupId,
   setSavedActiveGroupId
-} from "../../assets/js/groupStore.js?v=20261212a";
+} from "../../assets/js/groupStore.js?v=20261212b";
 import {
   MAX_DAILY_GIFTS,
   ANY_CARD_ID,
@@ -239,6 +243,7 @@ export default {
     } catch {}
 
     const refreshUserGroups = async () => {
+      await resolveGroupLicenseAccess(db);
       myGroupIds = await loadUserGroupIds(getUid(), db);
       const saved = getSavedActiveGroupId();
       if (saved && myGroupIds.includes(saved)) activeGroupId = saved;
@@ -465,8 +470,43 @@ export default {
         </section>
       `;
 
+      const licAccess = getCachedGroupLicenseAccess();
+
+      // 正式授權未開通「小組開通」時顯示專屬鎖定引導頁
+      if (!isUsingLocalSandbox() && !licAccess.groupEnabled) {
+        container.innerHTML = `
+          <div class="space-y-5 animate-fade-in">
+            ${groupsHeroBannerHtml}
+            <div class="academy-card p-6 sm:p-8 text-center space-y-4 border-2 border-amber-200 bg-gradient-to-br from-white to-amber-50/40">
+              <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 border border-amber-300 text-amber-800 flex items-center justify-center text-2xl">
+                <i class="fa-solid fa-lock"></i>
+              </div>
+              <div class="space-y-1.5">
+                <h2 class="font-serif text-xl sm:text-2xl font-black text-indigoInk">本序號尚未開通「共學小組」功能</h2>
+                <p class="text-xs sm:text-sm text-mutedText max-w-lg mx-auto leading-relaxed">
+                  目前登入序號（<strong class="font-mono text-indigoInk">${escapeHtml(uid)}</strong>）尚未啟用共學小組權限。如需與班級、老師或家人一起組隊玩合作單字遊戲、挑戰每日同卷與交換重複卡牌，請聯繫官方 LINE 客服開通！
+                </p>
+              </div>
+              <div class="flex flex-wrap justify-center gap-3 pt-1">
+                <a href="${escapeHtml(LINE_SUPPORT_URL)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm shadow btn-storybook">
+                  <i class="fa-brands fa-line text-base"></i>
+                  <span>聯繫官方 LINE 客服 ${escapeHtml(LINE_SUPPORT_ID)}</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
       // 無小組時的歡迎頁（建立小組 / 輸入邀請碼加入）
       if (!grp) {
+        const presetCode = escapeHtml(licAccess.defaultInviteCode || "");
+        const roleNote = canCreate()
+          ? (presetCode ? `建立後將優先套用您的指定小隊邀請碼（${presetCode}）` : "建立後系統會自動產生 6 碼邀請碼供組員加入")
+          : (isUsingLocalSandbox()
+            ? "目前體驗身分為「學生／老師」，切換為「管理人」可建立新小組"
+            : `目前身分為「${licAccess.groupRole === "teacher" ? "老師" : "學生"}」，請向管理者取得 6 碼邀請碼加入小組`);
         container.innerHTML = `
           <div class="space-y-5 animate-fade-in">
             ${groupsHeroBannerHtml}
@@ -480,11 +520,11 @@ export default {
                   <span class="w-10 h-10 rounded-xl bg-emerald-50 text-jade border border-emerald-200 flex items-center justify-center text-lg"><i class="fa-solid fa-ticket"></i></span>
                   <div>
                     <h2 class="font-serif font-black text-lg text-indigoInk">輸入 6 碼邀請碼加入小組</h2>
-                    <p class="text-xs text-mutedText">向老師或群組管理人取得 6 碼邀請碼即可加入</p>
+                    <p class="text-xs text-mutedText">${presetCode ? `已自動帶入系統預設小隊邀請碼「${presetCode}」，直接點加入即可！` : "向老師或群組管理人取得 6 碼邀請碼即可加入"}</p>
                   </div>
                 </div>
                 <form id="grp-join-form" class="flex gap-2">
-                  <input type="text" id="grp-join-code" maxlength="8" placeholder="例如：AB23CD" class="flex-1 px-4 py-2.5 rounded-xl bg-paper border border-[#CFD9E7] font-mono font-black uppercase tracking-widest text-indigoInk focus:outline-none focus:border-indigoInk" />
+                  <input type="text" id="grp-join-code" maxlength="8" value="${presetCode}" placeholder="例如：AB23CD" class="flex-1 px-4 py-2.5 rounded-xl bg-paper border border-[#CFD9E7] font-mono font-black uppercase tracking-widest text-indigoInk focus:outline-none focus:border-indigoInk" />
                   <button type="submit" class="px-5 py-2.5 rounded-xl bg-jade hover:bg-emerald-700 text-white font-black text-sm cursor-pointer btn-storybook shrink-0">加入小組</button>
                 </form>
               </div>
@@ -495,7 +535,7 @@ export default {
                   <span class="w-10 h-10 rounded-xl bg-indigo-50 text-indigoInk border border-indigo-200 flex items-center justify-center text-lg"><i class="fa-solid fa-people-group"></i></span>
                   <div>
                     <h2 class="font-serif font-black text-lg text-indigoInk">建立新的 GEPT 共學小組</h2>
-                    <p class="text-xs text-mutedText">${canCreate() ? "建立後系統會自動產生 6 碼邀請碼供組員加入" : "目前體驗身分為「學生／老師」，切換為「管理人」可建立新小組"}</p>
+                    <p class="text-xs text-mutedText">${roleNote}</p>
                   </div>
                 </div>
                 <form id="grp-create-form" class="space-y-2.5">
@@ -1150,7 +1190,8 @@ export default {
           try {
             const name = container.querySelector("#grp-create-name")?.value || "";
             const desc = container.querySelector("#grp-create-desc")?.value || "";
-            const res = await createGroup({ name, desc }, db);
+            const prefCode = getCachedGroupLicenseAccess().defaultInviteCode || "";
+            const res = await createGroup({ name, desc, preferredInviteCode: prefCode }, db);
             setSavedActiveGroupId(res.groupId);
             window.showToast?.(`已建立共學小組「${name}」（邀請碼：${res.inviteCode}）！`, "success");
             await refreshUserGroups();

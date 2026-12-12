@@ -12,7 +12,7 @@ import {
   saveSandboxRootForTrade,
   canUserManageGroups,
   pushGroupFeed
-} from "./groupStore.js?v=20261212a";
+} from "./groupStore.js?v=20261212b";
 
 const BROADCAST_CHANNEL_NAME = "gept_coop_games_sync_v1";
 const PRESENCE_STALE_MS = 90 * 1000;

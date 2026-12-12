@@ -10,7 +10,7 @@ import {
   getFirebaseDb
 } from "../../assets/js/firebaseConfig.js?v=20261212a";
 import { getWordZh } from "../../assets/js/wordMastery.js?v=20261212a";
-import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261212a";
+import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261212b";
 import { normalizeCardImg } from "../../assets/js/groupTrade.js?v=20261212a";
 import {
   BOGGLE_SIZES,

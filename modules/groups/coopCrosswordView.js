@@ -20,7 +20,7 @@ import {
   claimCoopClearReward,
   buildCoopContributorRank
 } from "../../assets/js/groupCoopGamesStore.js?v=20261212a";
-import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261212a";
+import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261212b";
 
 function buildBoardMatrix(room) {
   const size = Number(room?.size || 11);
