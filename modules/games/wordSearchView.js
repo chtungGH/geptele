@@ -2,14 +2,14 @@
 // GEPT Oxford Club — Word Search（單字尋寶／字海找字）互動舞台
 // 支援：磁吸 8 方向直線拖曳 ＋ 兩點點擊劃線 ＋ 多色半透明螢光筆畫線 ＋ 看英文／看中文雙模式 ＋ A4 紙本找字單列印 ＋ 詳解彈窗
 
-import { escapeHtml } from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { SYSTEM_LIBRARY_ID, getLibraryMeta } from "../../assets/js/wordMastery.js?v=20261210d";
+import { escapeHtml } from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { SYSTEM_LIBRARY_ID, getLibraryMeta } from "../../assets/js/wordMastery.js?v=20261212a";
 import {
   WORDSEARCH_PRESETS,
   generateWordSearchPuzzle,
   snapLineBetween,
   printWordSearchA4
-} from "../../assets/js/wordSearchEngine.js?v=20261210l";
+} from "../../assets/js/wordSearchEngine.js?v=20261212a";
 
 export function launchWordSearchGame({
   stageEl,

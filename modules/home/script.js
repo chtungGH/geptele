@@ -6,9 +6,9 @@ import {
   getFirebaseDb,
   escapeHtml,
   normalizeImageUrl
-} from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { fetchVersionedData } from "../../assets/js/localCache.js";
-import { getAccessLimits, openUpgradeGate, getLicenseExpiryInfo } from "../../assets/js/accessGate.js";
+} from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { fetchVersionedData } from "../../assets/js/localCache.js?v=20261212a";
+import { getAccessLimits, openUpgradeGate, getLicenseExpiryInfo } from "../../assets/js/accessGate.js?v=20261212a";
 import {
   SYSTEM_LIBRARY_ID,
   loadWordMasteryState,
@@ -16,14 +16,14 @@ import {
   getMasterySummary,
   getLibraryMasteryMap,
   getLibraryMeta
-} from "../../assets/js/wordMastery.js?v=20261210d";
+} from "../../assets/js/wordMastery.js?v=20261212a";
 import {
   POOL_RECOGNITION,
   POOL_SPELLING,
   loadWrongBook,
   getWrongPoolCount,
   openWrongBookModal
-} from "../../assets/js/wrongBook.js";
+} from "../../assets/js/wrongBook.js?v=20261212a";
 
 function getTodayStr() {
   const dt = new Date();

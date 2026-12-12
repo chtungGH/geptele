@@ -1,9 +1,9 @@
 // assets/js/groupStore.js?v=20261210d
 // GEPT Oxford Club 共學小組核心資料引擎（比照成語網站架構，獨立路徑 gept_groups，支援本機模擬沙盒自動降級）
 
-import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261210d";
-import { isTrialMode } from "./accessGate.js";
-import { getWordText } from "./wordMastery.js?v=20261210d";
+import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261212a";
+import { isTrialMode } from "./accessGate.js?v=20261212a";
+import { getWordText } from "./wordMastery.js?v=20261212a";
 
 const TAIPEI_OFFSET_MS = 8 * 60 * 60 * 1000;
 const LOCAL_SANDBOX_KEY = "gept_groups_local_sandbox_v1";

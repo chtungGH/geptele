@@ -11,9 +11,9 @@ import {
   formatRateLabel,
   SLOW_SPEECH_RATE,
   renderRateSelectHtml
-} from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { fetchVersionedData } from "../../assets/js/localCache.js";
-import { getAccessLimits, openUpgradeGate } from "../../assets/js/accessGate.js";
+} from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { fetchVersionedData } from "../../assets/js/localCache.js?v=20261212a";
+import { getAccessLimits, openUpgradeGate } from "../../assets/js/accessGate.js?v=20261212a";
 
 export default {
   id: "reading",

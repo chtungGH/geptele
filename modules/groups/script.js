@@ -14,10 +14,10 @@ import {
   stopEnglishSpeech,
   getSpeechRate,
   renderSpeakBtnHtml
-} from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261210d";
-import { fetchVersionedData } from "../../assets/js/localCache.js";
-import { printWordListA4 } from "../../assets/js/printSheet.js";
+} from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261212a";
+import { fetchVersionedData } from "../../assets/js/localCache.js?v=20261212a";
+import { printWordListA4 } from "../../assets/js/printSheet.js?v=20261212a";
 import {
   loadSharedWordBank,
   loadWordMasteryState,
@@ -28,7 +28,7 @@ import {
   getWordText,
   getWordZh,
   getWordPos
-} from "../../assets/js/wordMastery.js?v=20261210d";
+} from "../../assets/js/wordMastery.js?v=20261212a";
 import {
   CHEER_PRESETS,
   FEED_REACTION_PRESETS,
@@ -62,7 +62,7 @@ import {
   updateMemberWishlist,
   getSavedActiveGroupId,
   setSavedActiveGroupId
-} from "../../assets/js/groupStore.js?v=20261210d";
+} from "../../assets/js/groupStore.js?v=20261212a";
 import {
   MAX_DAILY_GIFTS,
   ANY_CARD_ID,
@@ -72,11 +72,11 @@ import {
   createTradeOffer,
   cancelTradeOffer,
   acceptTradeOffer
-} from "../../assets/js/groupTrade.js?v=20261210d";
-import { exportGroupCsv, printGroupReportA4 } from "../../assets/js/groupReport.js?v=20261210d";
-import { mountCoopBoggleView } from "./coopBoggleView.js?v=20261210m";
-import { mountCoopWordSearchView } from "./coopWordSearchView.js?v=20261210s";
-import { mountCoopCrosswordView } from "./coopCrosswordView.js?v=20261210s";
+} from "../../assets/js/groupTrade.js?v=20261212a";
+import { exportGroupCsv, printGroupReportA4 } from "../../assets/js/groupReport.js?v=20261212a";
+import { mountCoopBoggleView } from "./coopBoggleView.js?v=20261212a";
+import { mountCoopWordSearchView } from "./coopWordSearchView.js?v=20261212a";
+import { mountCoopCrosswordView } from "./coopCrosswordView.js?v=20261212a";
 
 const DEFAULT_AVATAR = "./assets/img/oxford/mascot-corgi.jpg";
 

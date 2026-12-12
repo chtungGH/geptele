@@ -2,7 +2,7 @@
 // GEPT Oxford Club — 英文單字縱橫填字遊戲 (Crossword) 自動盤面生成引擎
 // 支援 3 段盤面預設（9×9 入門／11×11 標準／13×13 大師），嚴格檢查交叉與不誤連規則
 
-import { getWordText, getWordZh, getWordPos } from "./wordMastery.js?v=20261210d";
+import { getWordText, getWordZh, getWordPos } from "./wordMastery.js?v=20261212a";
 
 export const CROSSWORD_PRESETS = {
   easy: {

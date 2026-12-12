@@ -7,9 +7,9 @@
 // 3. 支援實體鍵盤直打（Enter 送出／Backspace 退格）與觸控快捷鍵盤，手機／平板／電腦都順手
 // 4. 僅老師／管理人可開新盤與結算；完整在線列、連線燈、模擬隊友解題、MVP 貢獻榜與通關獎勵
 
-import { escapeHtml, renderSpeakBtnHtml } from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261210d";
-import { generateCrosswordPuzzle } from "../../assets/js/crosswordEngine.js?v=20261210d";
+import { escapeHtml, renderSpeakBtnHtml } from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261212a";
+import { generateCrosswordPuzzle } from "../../assets/js/crosswordEngine.js?v=20261212a";
 import {
   COOP_CW_REWARDS,
   subscribeCoopGameRoom,
@@ -19,8 +19,8 @@ import {
   endCoopCrosswordRoom,
   claimCoopClearReward,
   buildCoopContributorRank
-} from "../../assets/js/groupCoopGamesStore.js?v=20261210s";
-import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261210d";
+} from "../../assets/js/groupCoopGamesStore.js?v=20261212a";
+import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261212a";
 
 function buildBoardMatrix(room) {
   const size = Number(room?.size || 11);

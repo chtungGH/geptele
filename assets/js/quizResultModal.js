@@ -1,9 +1,9 @@
 ﻿// assets/js/quizResultModal.js?v=20261210d
 // 英倫牛津學院風測驗結算彈窗（精簡頂部高度＋本回合彙整表＋勾選納入熟練庫＋單字詳解＋發音按鈕）
 
-import { escapeHtml, renderSpeakBtnHtml } from "./firebaseConfig.js?v=20261210d";
-import { renderWordDetailBtnHtml } from "./wordDetailModal.js?v=20261210d";
-import { confirmCommitMasteredModal, getWordText, getWordZh, getWordPos } from "./wordMastery.js?v=20261210d";
+import { escapeHtml, renderSpeakBtnHtml } from "./firebaseConfig.js?v=20261212a";
+import { renderWordDetailBtnHtml } from "./wordDetailModal.js?v=20261212a";
+import { confirmCommitMasteredModal, getWordText, getWordZh, getWordPos } from "./wordMastery.js?v=20261212a";
 
 /**
  * 顯示測驗結算與本回合熟練庫彙整勾選彈窗

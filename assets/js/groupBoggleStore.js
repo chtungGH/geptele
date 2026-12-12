@@ -4,16 +4,16 @@
 // 1. Firebase RTDB 跨裝置即時同步（.info/connected 斷線偵測、.info/serverTimeOffset 伺服器校時、transaction 先搶先贏防重複、onDisconnect 在線偵測）
 // 2. 本機／試用沙盒自動降級（含 BroadcastChannel 同瀏覽器多分頁即時同步 ＋ 模擬隊友挖字體驗）
 
-import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261210d";
-import { isTrialMode } from "./accessGate.js";
+import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261212a";
+import { isTrialMode } from "./accessGate.js?v=20261212a";
 import {
   isUsingLocalSandbox,
   getSandboxRootForTrade,
   saveSandboxRootForTrade,
   canUserManageGroups,
   pushGroupFeed
-} from "./groupStore.js?v=20261210d";
-import { calcBoggleWordScore } from "./boggleEngine.js?v=20261210m";
+} from "./groupStore.js?v=20261212a";
+import { calcBoggleWordScore } from "./boggleEngine.js?v=20261212a";
 
 export const COOP_MILESTONES = [
   { pct: 25, label: "銅寶箱 25%", pts: 10, icon: "🥉" },

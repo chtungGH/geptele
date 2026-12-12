@@ -1,8 +1,8 @@
 ﻿// modules/profile/themePicker.js
 // 個人偏好與預設發音設定：預設英文語速 (0.7x~1.3x) ＋ 預設自動發音開關 ＋ 口音 ＋ 音效風格 ＋ 主題 ＋ 字體大小
 
-import { THEMES, applyTheme, normalizeThemeId } from "../../assets/js/themes.js";
-import { SOUND_STYLES, SoundFX } from "../../assets/js/soundFX.js";
+import { THEMES, applyTheme, normalizeThemeId } from "../../assets/js/themes.js?v=20261212a";
+import { SOUND_STYLES, SoundFX } from "../../assets/js/soundFX.js?v=20261212a";
 import {
   SPEECH_ACCENTS,
   SPEECH_RATE_OPTIONS,
@@ -14,7 +14,7 @@ import {
   getAutoSpeakDefault,
   setAutoSpeakDefault,
   speakEnglish
-} from "../../assets/js/firebaseConfig.js?v=20261210d";
+} from "../../assets/js/firebaseConfig.js?v=20261212a";
 
 export function renderThemePickerSection(container, state) {
   if (!container) return;

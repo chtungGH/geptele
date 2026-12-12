@@ -8,7 +8,7 @@ import {
   FEEDBACK_FORM_URL,
   LINE_SUPPORT_ID,
   LINE_SUPPORT_URL
-} from "../../assets/js/firebaseConfig.js?v=20261210d";
+} from "../../assets/js/firebaseConfig.js?v=20261212a";
 
 export const FAQ_CATEGORIES = [
   { key: "ALL", label: "全部" },

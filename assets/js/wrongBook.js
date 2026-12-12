@@ -2,10 +2,10 @@
 // 雲端雙池錯題記憶引擎（認讀 recognition／拼寫 spelling）＋ 考後訂正勾選彈窗 ＋ 個人錯題本管理與 A4 列印
 // 僅記錄 _idKey、count 與 lastWrongAt，不將題目／例句原文寫入 localStorage
 
-import { escapeHtml, renderSpeakBtnHtml } from "./firebaseConfig.js?v=20261210d";
-import { renderWordDetailBtnHtml } from "./wordDetailModal.js?v=20261210d";
-import { printWordListA4 } from "./printSheet.js";
-import { getWordText, getWordZh, getWordPos } from "./wordMastery.js?v=20261210d";
+import { escapeHtml, renderSpeakBtnHtml } from "./firebaseConfig.js?v=20261212a";
+import { renderWordDetailBtnHtml } from "./wordDetailModal.js?v=20261212a";
+import { printWordListA4 } from "./printSheet.js?v=20261212a";
+import { getWordText, getWordZh, getWordPos } from "./wordMastery.js?v=20261212a";
 
 export const POOL_RECOGNITION = "recognition"; // 單字選擇、情境句子（認讀類）
 export const POOL_SPELLING = "spelling";       // 克漏字填空（拼寫類）

@@ -7,23 +7,23 @@
 // 5. 學習進度與卡牌收藏摘要（可折疊，預設收合）
 // 6. 常見問題（FAQ）與意見回饋（可折疊，預設收合）
 
-import { DB_PATHS, getFirebaseDb, escapeHtml } from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { fetchVersionedData } from "../../assets/js/localCache.js";
-import { renderAvatarSection, bindAvatarSection } from "./avatar.js";
-import { renderThemePickerSection, bindThemePickerSection } from "./themePicker.js";
-import { renderCheckinSection, bindCheckinSection } from "./checkin.js";
-import { renderProgressSection, bindProgressSection } from "./progress.js";
-import { renderWordMasterySection, bindWordMasterySection } from "./wordMasteryPanel.js?v=20261210o";
-import { renderCardsSummarySection, bindCardsSummarySection } from "./cardsSummary.js";
-import { FAQ_ITEMS, renderFaqSection, renderFeedbackCardHtml } from "./legalFeedback.js?v=20261210p";
+import { DB_PATHS, getFirebaseDb, escapeHtml } from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { fetchVersionedData } from "../../assets/js/localCache.js?v=20261212a";
+import { renderAvatarSection, bindAvatarSection } from "./avatar.js?v=20261212a";
+import { renderThemePickerSection, bindThemePickerSection } from "./themePicker.js?v=20261212a";
+import { renderCheckinSection, bindCheckinSection } from "./checkin.js?v=20261212a";
+import { renderProgressSection, bindProgressSection } from "./progress.js?v=20261212a";
+import { renderWordMasterySection, bindWordMasterySection } from "./wordMasteryPanel.js?v=20261212a";
+import { renderCardsSummarySection, bindCardsSummarySection } from "./cardsSummary.js?v=20261212a";
+import { FAQ_ITEMS, renderFaqSection, renderFeedbackCardHtml } from "./legalFeedback.js?v=20261212a";
 import {
   SYSTEM_LIBRARY_ID,
   loadWordMasteryState,
   getCachedMastery,
   getCachedConfig,
   loadSharedWordBank
-} from "../../assets/js/wordMastery.js?v=20261210d";
-import { loadWrongBook, openWrongBookModal } from "../../assets/js/wrongBook.js?v=20261210d";
+} from "../../assets/js/wordMastery.js?v=20261212a";
+import { loadWrongBook, openWrongBookModal } from "../../assets/js/wrongBook.js?v=20261212a";
 
 export default {
   id: "profile",

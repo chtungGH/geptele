@@ -25,7 +25,7 @@ export {
   renderSpeakBtnHtml,
   renderRateSelectHtml,
   initGlobalEnglishSpeech
-} from "./englishSpeech.js?v=20261210d";
+} from "./englishSpeech.js?v=20261212a";
 
 export const FIREBASE_CONFIG = {
   databaseURL: "https://chtreadingcompre-default-rtdb.firebaseio.com/"

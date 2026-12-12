@@ -11,10 +11,10 @@ import {
   getAutoSpeakDefault,
   SLOW_SPEECH_RATE,
   renderRateSelectHtml
-} from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { showQuizResultModal } from "../../assets/js/quizResultModal.js?v=20261210d";
-import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261210d";
-import { getAccessLimits, openUpgradeGate } from "../../assets/js/accessGate.js";
+} from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { showQuizResultModal } from "../../assets/js/quizResultModal.js?v=20261212a";
+import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261212a";
+import { getAccessLimits, openUpgradeGate } from "../../assets/js/accessGate.js?v=20261212a";
 import {
   SYSTEM_LIBRARY_ID,
   createDefaultWordMasteryConfig,
@@ -35,7 +35,7 @@ import {
   fetchSentencesOnDemand,
   getWordText,
   getWordZh
-} from "../../assets/js/wordMastery.js?v=20261210d";
+} from "../../assets/js/wordMastery.js?v=20261212a";
 import {
   POOL_SPELLING,
   createEmptyWrongBook,
@@ -46,7 +46,7 @@ import {
   getWrongPoolCount,
   getWrongPoolWords,
   showWrongReviewModal
-} from "../../assets/js/wrongBook.js";
+} from "../../assets/js/wrongBook.js?v=20261212a";
 
 const PREFS_KEY_PREFIX = "gept_cloze_prefs_v3_";
 

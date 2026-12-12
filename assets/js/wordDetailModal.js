@@ -8,7 +8,7 @@ import {
   formatRateLabel,
   SLOW_SPEECH_RATE,
   stopEnglishSpeech
-} from "./firebaseConfig.js?v=20261210d";
+} from "./firebaseConfig.js?v=20261212a";
 import {
   loadSharedWordBank,
   fetchSentencesOnDemand,
@@ -16,7 +16,7 @@ import {
   getWordText,
   getWordZh,
   getWordPos
-} from "./wordMastery.js?v=20261210d";
+} from "./wordMastery.js?v=20261212a";
 
 let globalDetailBound = false;
 

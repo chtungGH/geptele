@@ -12,15 +12,15 @@ import {
   formatRateLabel,
   renderRateSelectHtml,
   renderSpeakBtnHtml
-} from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261210d";
+} from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261212a";
 import {
   SYSTEM_LIBRARY_ID,
   getLibraryMeta,
   getWordText,
   getWordZh,
   getWordPos
-} from "../../assets/js/wordMastery.js?v=20261210d";
+} from "../../assets/js/wordMastery.js?v=20261212a";
 
 export const WORDMATCH_MODES = [
   { key: "en-zh", label: "👀 中英快配", desc: "點選英文與對應中文快速配對消除，連擊衝高分！" },

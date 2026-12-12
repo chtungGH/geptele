@@ -1,15 +1,15 @@
 ﻿// modules/lobby/script.js
 // GEPT Oxford Club — 清爽測驗大廳（各測驗皆可於內部自由切換「全系統題庫／自訂題庫」與語速）
 
-import { getFirebaseDb } from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { getAccessLimits } from "../../assets/js/accessGate.js";
-import { loadSharedWordBank } from "../../assets/js/wordMastery.js?v=20261210d";
+import { getFirebaseDb } from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { getAccessLimits } from "../../assets/js/accessGate.js?v=20261212a";
+import { loadSharedWordBank } from "../../assets/js/wordMastery.js?v=20261212a";
 import {
   POOL_RECOGNITION,
   POOL_SPELLING,
   loadWrongBook,
   getWrongPoolCount
-} from "../../assets/js/wrongBook.js";
+} from "../../assets/js/wrongBook.js?v=20261212a";
 
 export default {
   id: "lobby",

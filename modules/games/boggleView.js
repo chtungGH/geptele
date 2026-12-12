@@ -8,14 +8,14 @@ import {
   formatRateLabel,
   renderRateSelectHtml,
   renderSpeakBtnHtml
-} from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261210d";
+} from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261212a";
 import {
   SYSTEM_LIBRARY_ID,
   getLibraryMeta,
   getWordZh,
   getWordPos
-} from "../../assets/js/wordMastery.js?v=20261210d";
+} from "../../assets/js/wordMastery.js?v=20261212a";
 import {
   BOGGLE_SIZES,
   BOGGLE_TIME_MODES,
@@ -26,7 +26,7 @@ import {
   calcBoggleWordScore,
   calcBoggleRewardPoints,
   areCellsAdjacent
-} from "../../assets/js/boggleEngine.js?v=20261210m";
+} from "../../assets/js/boggleEngine.js?v=20261212a";
 
 let cachedBankRef = null;
 let cachedDict = null;

@@ -1,15 +1,15 @@
 // assets/js/groupTrade.js?v=20261210d
 // GEPT 共學小組「卡牌互助中心」引擎（直接送卡 ＋ 自由換卡，重複卡保護 >= 2 張）
 
-import { getFirebaseDb } from "./firebaseConfig.js?v=20261210d";
-import { isTrialMode } from "./accessGate.js";
+import { getFirebaseDb } from "./firebaseConfig.js?v=20261212a";
+import { isTrialMode } from "./accessGate.js?v=20261212a";
 import {
   getTaipeiTodayKey,
   isUsingLocalSandbox,
   getSandboxRootForTrade,
   saveSandboxRootForTrade,
   pushGroupFeed
-} from "./groupStore.js?v=20261210d";
+} from "./groupStore.js?v=20261212a";
 
 export const MAX_DAILY_TRADES = 3;
 export const MAX_DAILY_GIFTS = 5;

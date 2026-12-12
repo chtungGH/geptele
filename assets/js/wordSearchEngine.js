@@ -1,8 +1,8 @@
 // assets/js/wordSearchEngine.js?v=20261210l
 // GEPT Oxford Club — Word Search（單字尋寶／字海找字）自動盤面生成、8 方向磁吸直線與 A4 紙本找字單列印引擎
 
-import { escapeHtml } from "./firebaseConfig.js?v=20261210d";
-import { getWordText, getWordZh, getWordPos } from "./wordMastery.js?v=20261210d";
+import { escapeHtml } from "./firebaseConfig.js?v=20261212a";
+import { getWordText, getWordZh, getWordPos } from "./wordMastery.js?v=20261212a";
 
 export const WORDSEARCH_PRESETS = {
   easy: {

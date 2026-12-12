@@ -2,7 +2,7 @@
 // GEPT Oxford Club — 經典 3×3 / 4×4 Boggle 尋字引擎
 // Wordshake 風格：單字母 Q、8 方向相鄰連線、22,623 字孩童友善標準英文詞典 ＋ GEPT 優先埋字 ＋ Trie+DFS 毫秒級全盤掃描
 
-import { getWordText, getWordPos } from "./wordMastery.js?v=20261210d";
+import { getWordText, getWordPos } from "./wordMastery.js?v=20261212a";
 
 export const BOGGLE_SIZES = [
   { key: 3, size: 3, label: "3×3 入門盤" },

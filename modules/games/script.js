@@ -11,9 +11,9 @@ import {
   SLOW_SPEECH_RATE,
   renderRateSelectHtml,
   renderSpeakBtnHtml
-} from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261210d";
-import { getAccessLimits } from "../../assets/js/accessGate.js";
+} from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261212a";
+import { getAccessLimits } from "../../assets/js/accessGate.js?v=20261212a";
 import {
   SYSTEM_LIBRARY_ID,
   loadSharedWordBank,
@@ -24,15 +24,15 @@ import {
   getWordText,
   getWordZh,
   getWordPos
-} from "../../assets/js/wordMastery.js?v=20261210d";
+} from "../../assets/js/wordMastery.js?v=20261212a";
 import {
   CROSSWORD_PRESETS,
   filterCrosswordEligibleWords,
   generateCrosswordPuzzle
-} from "../../assets/js/crosswordEngine.js?v=20261210d";
-import { launchBoggleGame } from "./boggleView.js?v=20261210m";
-import { launchWordSearchGame } from "./wordSearchView.js?v=20261210l";
-import { launchWordMatchGame } from "./wordMatchView.js?v=20261210n";
+} from "../../assets/js/crosswordEngine.js?v=20261212a";
+import { launchBoggleGame } from "./boggleView.js?v=20261212a";
+import { launchWordSearchGame } from "./wordSearchView.js?v=20261212a";
+import { launchWordMatchGame } from "./wordMatchView.js?v=20261212a";
 
 export default {
   id: "games",

@@ -3,7 +3,7 @@
 // - 僅供快取公開目錄與靜態中繼資料（如 cards_meta、avatars、announcements、reading_quizzes）
 // - 遵循題庫智財保護：絕不將完整 GEPT_Core_Basic / GEPT_Core_Sentences 題庫明文寫入磁碟
 
-import { DB_PATHS } from "./firebaseConfig.js?v=20261210d";
+import { DB_PATHS } from "./firebaseConfig.js?v=20261212a";
 
 const IDB_NAME = "gept_public_cache_v1";
 const IDB_STORE = "kv";

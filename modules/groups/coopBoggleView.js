@@ -8,10 +8,10 @@
 import {
   escapeHtml,
   getFirebaseDb
-} from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { getWordZh } from "../../assets/js/wordMastery.js?v=20261210d";
-import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261210d";
-import { normalizeCardImg } from "../../assets/js/groupTrade.js?v=20261210d";
+} from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { getWordZh } from "../../assets/js/wordMastery.js?v=20261212a";
+import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261212a";
+import { normalizeCardImg } from "../../assets/js/groupTrade.js?v=20261212a";
 import {
   BOGGLE_SIZES,
   buildBoggleDictionaryAsync,
@@ -21,7 +21,7 @@ import {
   findPathForPrefixOnBoard,
   calcBoggleWordScore,
   areCellsAdjacent
-} from "../../assets/js/boggleEngine.js?v=20261210m";
+} from "../../assets/js/boggleEngine.js?v=20261212a";
 import {
   COOP_MILESTONES,
   COOP_TIME_MODES,
@@ -33,7 +33,7 @@ import {
   finishCoopBoggleRoom,
   claimCoopMilestoneReward,
   simulateSandboxTeammateFind
-} from "../../assets/js/groupBoggleStore.js?v=20261210m";
+} from "../../assets/js/groupBoggleStore.js?v=20261212a";
 
 const DEFAULT_AVATAR = "./assets/img/oxford/mascot-corgi.jpg";
 

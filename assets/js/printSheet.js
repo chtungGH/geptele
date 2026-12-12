@@ -1,7 +1,7 @@
 ﻿// assets/js/printSheet.js
 // A4 紙本純英文單字清單列印引擎（僅輸出純單字、詞性與檢核格，絕不輸出中文解釋與例句）
 
-import { escapeHtml } from "./firebaseConfig.js?v=20261210d";
+import { escapeHtml } from "./firebaseConfig.js?v=20261212a";
 
 function formatTodayStr() {
   const now = new Date();

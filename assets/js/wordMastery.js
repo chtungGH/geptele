@@ -4,7 +4,7 @@
 // - 100% 向下相容舊版 wordMastery / wordMasteryConfig（自動無痛升級為第 1 組預設小水庫）
 // - 維持純記憶體單字庫與限量 LRU 例句快取（不將題庫／例句明文寫入磁碟）
 
-import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261210d";
+import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261212a";
 
 export const DEFAULT_MASTERY_THRESHOLD = 5;
 export const MIN_MASTERY_THRESHOLD = 1;

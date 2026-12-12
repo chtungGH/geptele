@@ -11,7 +11,7 @@ import {
   LINE_SUPPORT_ID,
   LINE_SUPPORT_URL,
   escapeHtml
-} from "./firebaseConfig.js?v=20261210d";
+} from "./firebaseConfig.js?v=20261212a";
 
 const AUTH_STATE_KEY = "boshen_auth_gate_state";
 const DEVICE_ID_KEY = "boshen_device_id";

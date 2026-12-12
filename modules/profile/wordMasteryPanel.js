@@ -5,9 +5,9 @@
 // 2. 小水庫（最多 10 組）：新增／更名／刪除、各自獨立熟練門檻、自動從全系統題庫補滿(10~100字) 或 僅手動範圍、
 //    單字即時搜尋加入、智慧批次貼上匯入（自動比對＋拼錯建議）、單字發音、獨立重置、A4 純單字清單列印
 
-import { escapeHtml, renderSpeakBtnHtml } from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261210d";
-import { printWordListA4 } from "../../assets/js/printSheet.js";
+import { escapeHtml, renderSpeakBtnHtml } from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261212a";
+import { printWordListA4 } from "../../assets/js/printSheet.js?v=20261212a";
 import {
   SYSTEM_LIBRARY_ID,
   SYSTEM_LIBRARY_NAME,
@@ -45,8 +45,8 @@ import {
   getWordText,
   getWordZh,
   getWordPos
-} from "../../assets/js/wordMastery.js?v=20261210d";
-import { removeWordsFromAllWrongPools } from "../../assets/js/wrongBook.js";
+} from "../../assets/js/wordMastery.js?v=20261212a";
+import { removeWordsFromAllWrongPools } from "../../assets/js/wrongBook.js?v=20261212a";
 
 const PAGE_SIZE = 40;
 

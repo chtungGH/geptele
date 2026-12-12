@@ -6,14 +6,14 @@
 // 3. 個人獨立切換「👀 看英文找字」⇄「🧠 看中文找英文」不影響隊友，並支援 A4 學習單列印
 // 4. 支援 8 方向磁吸拖曳與兩點點擊、即時在線人員列、斷線重連燈、MVP 貢獻榜與通關獎勵領取
 
-import { escapeHtml, renderSpeakBtnHtml } from "../../assets/js/firebaseConfig.js?v=20261210d";
-import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261210d";
+import { escapeHtml, renderSpeakBtnHtml } from "../../assets/js/firebaseConfig.js?v=20261212a";
+import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261212a";
 import {
   WORDSEARCH_PRESETS,
   generateWordSearchPuzzle,
   snapLineBetween,
   printWordSearchA4
-} from "../../assets/js/wordSearchEngine.js?v=20261210l";
+} from "../../assets/js/wordSearchEngine.js?v=20261212a";
 import {
   COOP_WS_REWARDS,
   subscribeCoopGameRoom,
@@ -23,8 +23,8 @@ import {
   endCoopWordSearchRoom,
   claimCoopClearReward,
   buildCoopContributorRank
-} from "../../assets/js/groupCoopGamesStore.js?v=20261210s";
-import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261210d";
+} from "../../assets/js/groupCoopGamesStore.js?v=20261212a";
+import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261212a";
 
 function reconstructGrid(gridFlat, size) {
   const s = Number(size || 11);

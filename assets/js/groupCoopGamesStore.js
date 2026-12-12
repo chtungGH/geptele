@@ -4,15 +4,15 @@
 // 1. Firebase RTDB 跨裝置即時同步（.info/connected 斷線燈、.info/serverTimeOffset 校時、transaction 先搶先贏防重覆、onDisconnect 在線偵測）
 // 2. 本機／試用沙盒自動降級（BroadcastChannel 同瀏覽器多分頁即時同步 ＋ 模擬隊友解題體驗）
 
-import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261210d";
-import { isTrialMode } from "./accessGate.js";
+import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261212a";
+import { isTrialMode } from "./accessGate.js?v=20261212a";
 import {
   isUsingLocalSandbox,
   getSandboxRootForTrade,
   saveSandboxRootForTrade,
   canUserManageGroups,
   pushGroupFeed
-} from "./groupStore.js?v=20261210d";
+} from "./groupStore.js?v=20261212a";
 
 const BROADCAST_CHANNEL_NAME = "gept_coop_games_sync_v1";
 const PRESENCE_STALE_MS = 90 * 1000;

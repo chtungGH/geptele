@@ -1,11 +1,11 @@
 ﻿// assets/js/router.js?v=20261210d
 // 玩轉 GEPT 英檢學院 SPA 路由器：6 大主導覽分頁（首頁／測驗／單字遊戲／卡牌圖鑑／共學小組／個人資料）＋ 語音／詳解／音效自動初始化
 
-import { applyTheme, initThemeObserver } from "./themes.js";
-import { ensureAccessReady, syncAuthHeaderButton } from "./accessGate.js?v=20261207b";
-import { initTopBarMuteButton } from "./soundFX.js";
-import { initGlobalEnglishSpeech, stopEnglishSpeech } from "./firebaseConfig.js?v=20261210d";
-import { initGlobalWordDetailModal } from "./wordDetailModal.js?v=20261210d";
+import { applyTheme, initThemeObserver } from "./themes.js?v=20261212a";
+import { ensureAccessReady, syncAuthHeaderButton } from "./accessGate.js?v=20261212a";
+import { initTopBarMuteButton } from "./soundFX.js?v=20261212a";
+import { initGlobalEnglishSpeech, stopEnglishSpeech } from "./firebaseConfig.js?v=20261212a";
+import { initGlobalWordDetailModal } from "./wordDetailModal.js?v=20261212a";
 
 export const MODULES = [
   // 6 大主導覽分頁（依使用者指定順序：首頁 → 測驗大廳 → 單字遊戲 → 卡牌圖鑑 → 共學小組 → 個人資料）
