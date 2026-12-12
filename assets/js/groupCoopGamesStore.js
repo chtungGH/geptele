@@ -1,48 +1,23 @@
-// assets/js/groupCoopGamesStore.js?v=20261210q
-// GEPT Oxford Club — 共學小組「合作 Word Search（字海尋寶）」與「合作 Crossword（縱橫填字）」即時同步引擎
-// 支援：
-// 1. Firebase RTDB 跨裝置即時同步（.info/connected 斷線燈、.info/serverTimeOffset 校時、transaction 先搶先贏防重覆、onDisconnect 在線偵測）
-// 2. 本機／試用沙盒自動降級（BroadcastChannel 同瀏覽器多分頁即時同步 ＋ 模擬隊友解題體驗）
+// assets/js/groupCoopGamesStore.js?v=20261212c
+// GEPT Oxford Club — 共學小組「合作 Word Search（字海尋寶）」與「合作 Crossword（縱橫填字）」純 Firebase RTDB 同步引擎
+// 具備：.info/connected 連線燈、.info/serverTimeOffset 校時、transaction() 先搶先贏防重覆、onDisconnect() 在線偵測
 
 import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261212a";
-import { isTrialMode } from "./accessGate.js?v=20261212a";
-import {
-  isUsingLocalSandbox,
-  getSandboxRootForTrade,
-  saveSandboxRootForTrade,
-  canUserManageGroups,
-  pushGroupFeed
-} from "./groupStore.js?v=20261212b";
-
-const BROADCAST_CHANNEL_NAME = "gept_coop_games_sync_v1";
-const PRESENCE_STALE_MS = 90 * 1000;
+import { canUserManageGroups, pushGroupFeed } from "./groupStore.js?v=20261212c";
 
 export const COOP_WS_REWARDS = { easy: 20, medium: 30, hard: 45 };
 export const COOP_CW_REWARDS = { easy: 20, medium: 30, hard: 45 };
 
 let serverTimeOffsetMs = 0;
 let offsetBound = false;
-let broadcastChannel = null;
-
-function getChannel() {
-  if (typeof BroadcastChannel === "undefined") return null;
-  if (!broadcastChannel) {
-    try { broadcastChannel = new BroadcastChannel(BROADCAST_CHANNEL_NAME); } catch {}
-  }
-  return broadcastChannel;
-}
 
 function getActor() {
   const snap = window.UserStore?.getState?.() || {};
-  const uid = String(snap.userId || localStorage.getItem("boshen_license_key") || "50TEST").trim().toUpperCase();
+  const uid = String(snap.userId || "").trim().toUpperCase();
   const p = snap.profile || {};
-  const name = String(p.name || "").trim() || (uid === "50TEST" ? "試用學員" : uid);
+  const name = String(p.name || "").trim() || uid;
   const avatarUrl = String(p.avatarUrl || p.avatar || "").trim();
   return { uid, name, avatarUrl };
-}
-
-function useSandbox(uid) {
-  return isUsingLocalSandbox() || isTrialMode() || !uid || uid === "50TEST" || uid === "GUEST";
 }
 
 function ensureServerTimeOffset(db) {
@@ -59,65 +34,15 @@ export function getCoopServerNowMs() {
   return Date.now() + serverTimeOffsetMs;
 }
 
-function broadcastSandboxRoom(groupId, roomKey) {
-  try {
-    window.dispatchEvent(new CustomEvent("gept:coop-game-updated", { detail: { groupId, roomKey } }));
-    window.dispatchEvent(new CustomEvent("gept:sandbox-group-updated", { detail: { groupId } }));
-  } catch {}
-  try {
-    getChannel()?.postMessage({ type: "coop_game_updated", groupId, roomKey, ts: Date.now() });
-  } catch {}
-}
-
-/**
- * 通用房間訂閱器（roomKey: "wordSearchRoom" | "crosswordRoom"）
- */
 export function subscribeCoopGameRoom(groupId, roomKey, onRoomUpdate, onConnState, db = getFirebaseDb()) {
-  const actor = getActor();
-  if (!groupId || !roomKey || typeof onRoomUpdate !== "function") return () => {};
-  const notifyConn = (st) => {
-    if (typeof onConnState === "function") onConnState(st);
-  };
-
-  if (useSandbox(actor.uid) || !db) {
-    notifyConn("sandbox");
-    const emit = () => {
-      const sb = getSandboxRootForTrade();
-      const room = sb.groups?.[groupId]?.[roomKey] || null;
-      onRoomUpdate(room ? JSON.parse(JSON.stringify(room)) : null);
-    };
-    emit();
-
-    const onLocalEv = (e) => {
-      const d = e?.detail || {};
-      if ((!d.groupId || d.groupId === groupId) && (!d.roomKey || d.roomKey === roomKey)) emit();
-    };
-    const onStorageEv = (e) => {
-      if (!e.key || e.key === "gept_groups_local_sandbox_v1") emit();
-    };
-    const ch = getChannel();
-    const onMsg = (e) => {
-      if (e?.data?.type === "coop_game_updated" && e.data.groupId === groupId && e.data.roomKey === roomKey) emit();
-    };
-
-    window.addEventListener("gept:coop-game-updated", onLocalEv);
-    window.addEventListener("gept:sandbox-group-updated", onLocalEv);
-    window.addEventListener("storage", onStorageEv);
-    if (ch) ch.addEventListener("message", onMsg);
-
-    return () => {
-      window.removeEventListener("gept:coop-game-updated", onLocalEv);
-      window.removeEventListener("gept:sandbox-group-updated", onLocalEv);
-      window.removeEventListener("storage", onStorageEv);
-      if (ch) ch.removeEventListener("message", onMsg);
-    };
-  }
-
+  if (!groupId || !roomKey || typeof onRoomUpdate !== "function" || !db) return () => {};
   ensureServerTimeOffset(db);
 
   const connRef = db.ref(".info/connected");
   const onConn = (snap) => {
-    onConnState?.(snap.val() === true ? "online" : "reconnecting");
+    if (typeof onConnState === "function") {
+      onConnState(snap.val() === true ? "online" : "reconnecting");
+    }
   };
   connRef.on("value", onConn);
 
@@ -125,10 +50,8 @@ export function subscribeCoopGameRoom(groupId, roomKey, onRoomUpdate, onConnStat
   const onVal = (snap) => {
     onRoomUpdate(snap.exists() ? snap.val() : null);
   };
-  roomRef.on("value", onVal, () => {
-    onConnState?.("sandbox");
-    const sb = getSandboxRootForTrade();
-    onRoomUpdate(sb.groups?.[groupId]?.[roomKey] || null);
+  roomRef.on("value", onVal, (err) => {
+    console.error(`[CoopGames:${roomKey}] subscribe error:`, err);
   });
 
   return () => {
@@ -137,44 +60,9 @@ export function subscribeCoopGameRoom(groupId, roomKey, onRoomUpdate, onConnStat
   };
 }
 
-/**
- * 通用在線狀態登記（離開或斷線自動清除）
- */
 export function enterCoopGamePresence(groupId, roomKey, db = getFirebaseDb()) {
   const actor = getActor();
-  if (!groupId || !roomKey) return () => {};
-
-  if (useSandbox(actor.uid) || !db) {
-    const touch = () => {
-      const sb = getSandboxRootForTrade();
-      const room = sb.groups?.[groupId]?.[roomKey];
-      if (!room) return;
-      room.online = room.online || {};
-      room.online[actor.uid] = {
-        uid: actor.uid,
-        name: actor.name,
-        avatarUrl: actor.avatarUrl,
-        lastSeen: Date.now()
-      };
-      const cutoff = Date.now() - PRESENCE_STALE_MS;
-      Object.keys(room.online).forEach((k) => {
-        if (Number(room.online[k]?.lastSeen || 0) < cutoff) delete room.online[k];
-      });
-      saveSandboxRootForTrade(sb);
-      broadcastSandboxRoom(groupId, roomKey);
-    };
-    touch();
-    const hb = setInterval(touch, 25000);
-    return () => {
-      clearInterval(hb);
-      const sb = getSandboxRootForTrade();
-      if (sb.groups?.[groupId]?.[roomKey]?.online?.[actor.uid]) {
-        delete sb.groups[groupId][roomKey].online[actor.uid];
-        saveSandboxRootForTrade(sb);
-        broadcastSandboxRoom(groupId, roomKey);
-      }
-    };
-  }
+  if (!groupId || !roomKey || !actor.uid || !db) return () => {};
 
   const pRef = db.ref(`${DB_PATHS.GROUPS}/${groupId}/${roomKey}/online/${actor.uid}`);
   const payload = {
@@ -199,13 +87,14 @@ export function enterCoopGamePresence(groupId, roomKey, db = getFirebaseDb()) {
 }
 
 // ============================================================================
-// 1. 合作 Word Search（字海尋寶）房間操作
+// 1. 合作 Word Search（字海尋寶）
 // ============================================================================
 
 export async function startNewCoopWordSearchRoom(groupId, puzzle, { presetKey = "medium", libraryName = "全系統題庫" } = {}, db = getFirebaseDb()) {
   if (!canUserManageGroups()) {
-    throw new Error("僅限老師或小組管理人可以開啟／更換合作字海盤面！");
+    throw new Error("僅限管理者或老師可以開啟／更換合作字海盤面！");
   }
+  if (!db) throw new Error("無法連線至 Firebase 雲端資料庫");
   if (!puzzle || !Array.isArray(puzzle.grid) || !Array.isArray(puzzle.placed) || puzzle.placed.length === 0) {
     throw new Error("盤面產生失敗，請確認題庫單字數量是否足夠！");
   }
@@ -247,22 +136,13 @@ export async function startNewCoopWordSearchRoom(groupId, puzzle, { presetKey = 
     lastEvent: { type: "started", actorName: actor.name, at: now }
   };
 
-  if (useSandbox(actor.uid) || !db) {
-    const sb = getSandboxRootForTrade();
-    if (!sb.groups?.[groupId]) throw new Error("找不到此共學小組");
-    sb.groups[groupId].wordSearchRoom = roomObj;
-    saveSandboxRootForTrade(sb);
-    broadcastSandboxRoom(groupId, "wordSearchRoom");
-    return roomObj;
-  }
-
   await db.ref(`${DB_PATHS.GROUPS}/${groupId}/wordSearchRoom`).set(roomObj);
   return roomObj;
 }
 
-export async function claimCoopWordSearchWord(groupId, wordEntry, { overrideActor = null } = {}, db = getFirebaseDb()) {
-  if (!groupId || !wordEntry) return { ok: false, reason: "INVALID" };
-  const actor = overrideActor || getActor();
+export async function claimCoopWordSearchWord(groupId, wordEntry, db = getFirebaseDb()) {
+  if (!groupId || !wordEntry || !db) return { ok: false, reason: "INVALID" };
+  const actor = getActor();
   const key = `w_${wordEntry.id}`;
   const now = getCoopServerNowMs();
 
@@ -275,42 +155,6 @@ export async function claimCoopWordSearchWord(groupId, wordEntry, { overrideActo
     color: wordEntry.color,
     at: now
   };
-
-  if (useSandbox(actor.uid) || !db) {
-    const sb = getSandboxRootForTrade();
-    const room = sb.groups?.[groupId]?.wordSearchRoom;
-    if (!room || room.status !== "playing") return { ok: false, reason: "ENDED" };
-    room.found = room.found || {};
-    if (room.found[key]) {
-      return { ok: false, reason: "DUPLICATE", finderName: room.found[key].name || "隊友" };
-    }
-    room.found[key] = record;
-    const totalWords = Array.isArray(room.words) ? room.words.length : 0;
-    const foundCount = Object.keys(room.found).length;
-    const cleared = totalWords > 0 && foundCount >= totalWords;
-    if (cleared) {
-      room.status = "ended";
-      room.endedAt = now;
-      room.endedByName = actor.name;
-    }
-    room.lastEvent = {
-      type: cleared ? "cleared" : "found",
-      actorName: actor.name,
-      word: wordEntry.upper,
-      at: now
-    };
-    saveSandboxRootForTrade(sb);
-    broadcastSandboxRoom(groupId, "wordSearchRoom");
-    if (cleared) {
-      await pushGroupFeed(groupId, {
-        type: "daily_done",
-        actorUid: actor.uid,
-        actorName: "全組合作 Word Search",
-        payload: { correct: foundCount, total: totalWords }
-      }, db).catch(() => {});
-    }
-    return { ok: true, cleared, record };
-  }
 
   const slotRef = db.ref(`${DB_PATHS.GROUPS}/${groupId}/wordSearchRoom/found/${key}`);
   let existingFinder = "";
@@ -326,7 +170,6 @@ export async function claimCoopWordSearchWord(groupId, wordEntry, { overrideActo
     return { ok: false, reason: "DUPLICATE", finderName: existingFinder || "隊友" };
   }
 
-  // 檢查是否全清
   const roomSnap = await db.ref(`${DB_PATHS.GROUPS}/${groupId}/wordSearchRoom`).once("value");
   const roomVal = roomSnap.val() || {};
   const totalWords = Array.isArray(roomVal.words) ? roomVal.words.length : Object.keys(roomVal.words || {}).length;
@@ -360,22 +203,10 @@ export async function claimCoopWordSearchWord(groupId, wordEntry, { overrideActo
 }
 
 export async function endCoopWordSearchRoom(groupId, db = getFirebaseDb()) {
-  if (!canUserManageGroups()) throw new Error("僅限老師或小組管理人可以結算盤面！");
+  if (!canUserManageGroups()) throw new Error("僅限管理者或老師可以結算盤面！");
+  if (!db) return;
   const actor = getActor();
   const now = getCoopServerNowMs();
-
-  if (useSandbox(actor.uid) || !db) {
-    const sb = getSandboxRootForTrade();
-    const room = sb.groups?.[groupId]?.wordSearchRoom;
-    if (!room) return;
-    room.status = "ended";
-    room.endedAt = now;
-    room.endedByName = actor.name;
-    room.lastEvent = { type: "ended", actorName: actor.name, at: now };
-    saveSandboxRootForTrade(sb);
-    broadcastSandboxRoom(groupId, "wordSearchRoom");
-    return;
-  }
 
   await db.ref(`${DB_PATHS.GROUPS}/${groupId}/wordSearchRoom`).update({
     status: "ended",
@@ -386,13 +217,14 @@ export async function endCoopWordSearchRoom(groupId, db = getFirebaseDb()) {
 }
 
 // ============================================================================
-// 2. 合作 Crossword（縱橫填字・整字答對即鎖定助攻）房間操作
+// 2. 合作 Crossword（縱橫填字・整字答對即鎖定助攻）
 // ============================================================================
 
 export async function startNewCoopCrosswordRoom(groupId, puzzle, { presetKey = "medium", libraryName = "全系統題庫" } = {}, db = getFirebaseDb()) {
   if (!canUserManageGroups()) {
-    throw new Error("僅限老師或小組管理人可以開啟／更換合作填字盤面！");
+    throw new Error("僅限管理者或老師可以開啟／更換合作填字盤面！");
   }
+  if (!db) throw new Error("無法連線至 Firebase 雲端資料庫");
   if (!puzzle || !Array.isArray(puzzle.grid) || !Array.isArray(puzzle.placed) || puzzle.placed.length === 0) {
     throw new Error("填字盤面產生失敗，請確認題庫單字數量是否足夠！");
   }
@@ -400,21 +232,18 @@ export async function startNewCoopCrosswordRoom(groupId, puzzle, { presetKey = "
   const actor = getActor();
   const now = getCoopServerNowMs();
 
-  // 記錄初始預填提示格
   const givenKeys = [];
   for (let r = 0; r < puzzle.size; r++) {
     for (let c = 0; c < puzzle.size; c++) {
       const cell = puzzle.grid[r][c];
-      if (cell && !cell.isBlank) {
-        givenKeys.push(`${r},${c}`);
-      }
+      if (cell && !cell.isBlank) givenKeys.push(`${r},${c}`);
     }
   }
 
   const words = puzzle.placed.map((p, idx) => ({
     id: idx,
     clueNum: p.clueNum || idx + 1,
-    dir: p.dir, // "H" | "V"
+    dir: p.dir,
     r: p.r,
     c: p.c,
     word: p.word,
@@ -444,22 +273,13 @@ export async function startNewCoopCrosswordRoom(groupId, puzzle, { presetKey = "
     lastEvent: { type: "started", actorName: actor.name, at: now }
   };
 
-  if (useSandbox(actor.uid) || !db) {
-    const sb = getSandboxRootForTrade();
-    if (!sb.groups?.[groupId]) throw new Error("找不到此共學小組");
-    sb.groups[groupId].crosswordRoom = roomObj;
-    saveSandboxRootForTrade(sb);
-    broadcastSandboxRoom(groupId, "crosswordRoom");
-    return roomObj;
-  }
-
   await db.ref(`${DB_PATHS.GROUPS}/${groupId}/crosswordRoom`).set(roomObj);
   return roomObj;
 }
 
-export async function claimCoopCrosswordWord(groupId, clueEntry, { overrideActor = null } = {}, db = getFirebaseDb()) {
-  if (!groupId || !clueEntry) return { ok: false, reason: "INVALID" };
-  const actor = overrideActor || getActor();
+export async function claimCoopCrosswordWord(groupId, clueEntry, db = getFirebaseDb()) {
+  if (!groupId || !clueEntry || !db) return { ok: false, reason: "INVALID" };
+  const actor = getActor();
   const key = `c_${clueEntry.id}`;
   const now = getCoopServerNowMs();
   const clueLabel = `${clueEntry.dir === "H" ? "橫" : "直"} ${clueEntry.clueNum}`;
@@ -473,43 +293,6 @@ export async function claimCoopCrosswordWord(groupId, clueEntry, { overrideActor
     name: actor.name,
     at: now
   };
-
-  if (useSandbox(actor.uid) || !db) {
-    const sb = getSandboxRootForTrade();
-    const room = sb.groups?.[groupId]?.crosswordRoom;
-    if (!room || room.status !== "playing") return { ok: false, reason: "ENDED" };
-    room.solved = room.solved || {};
-    if (room.solved[key]) {
-      return { ok: false, reason: "DUPLICATE", finderName: room.solved[key].name || "隊友" };
-    }
-    room.solved[key] = record;
-    const totalWords = Array.isArray(room.words) ? room.words.length : 0;
-    const solvedCount = Object.keys(room.solved).length;
-    const cleared = totalWords > 0 && solvedCount >= totalWords;
-    if (cleared) {
-      room.status = "ended";
-      room.endedAt = now;
-      room.endedByName = actor.name;
-    }
-    room.lastEvent = {
-      type: cleared ? "cleared" : "solved",
-      actorName: actor.name,
-      clueLabel,
-      word: clueEntry.upper,
-      at: now
-    };
-    saveSandboxRootForTrade(sb);
-    broadcastSandboxRoom(groupId, "crosswordRoom");
-    if (cleared) {
-      await pushGroupFeed(groupId, {
-        type: "daily_done",
-        actorUid: actor.uid,
-        actorName: "全組合作 Crossword",
-        payload: { correct: solvedCount, total: totalWords }
-      }, db).catch(() => {});
-    }
-    return { ok: true, cleared, record };
-  }
 
   const slotRef = db.ref(`${DB_PATHS.GROUPS}/${groupId}/crosswordRoom/solved/${key}`);
   let existingFinder = "";
@@ -559,22 +342,10 @@ export async function claimCoopCrosswordWord(groupId, clueEntry, { overrideActor
 }
 
 export async function endCoopCrosswordRoom(groupId, db = getFirebaseDb()) {
-  if (!canUserManageGroups()) throw new Error("僅限老師或小組管理人可以結算盤面！");
+  if (!canUserManageGroups()) throw new Error("僅限管理者或老師可以結算盤面！");
+  if (!db) return;
   const actor = getActor();
   const now = getCoopServerNowMs();
-
-  if (useSandbox(actor.uid) || !db) {
-    const sb = getSandboxRootForTrade();
-    const room = sb.groups?.[groupId]?.crosswordRoom;
-    if (!room) return;
-    room.status = "ended";
-    room.endedAt = now;
-    room.endedByName = actor.name;
-    room.lastEvent = { type: "ended", actorName: actor.name, at: now };
-    saveSandboxRootForTrade(sb);
-    broadcastSandboxRoom(groupId, "crosswordRoom");
-    return;
-  }
 
   await db.ref(`${DB_PATHS.GROUPS}/${groupId}/crosswordRoom`).update({
     status: "ended",
@@ -585,27 +356,17 @@ export async function endCoopCrosswordRoom(groupId, db = getFirebaseDb()) {
 }
 
 // ============================================================================
-// 3. 共用：通關團隊獎勵領取 ＋ MVP 貢獻榜統計
+// 3. 通關團隊獎勵領取 ＋ MVP 貢獻榜統計
 // ============================================================================
 
 export async function claimCoopClearReward(groupId, roomKey, rewardPts = 25, db = getFirebaseDb()) {
+  if (!db) return { ok: false, reason: "NO_DB" };
   const actor = getActor();
   const pts = Math.max(5, Number(rewardPts || 25));
 
-  if (useSandbox(actor.uid) || !db) {
-    const sb = getSandboxRootForTrade();
-    const room = sb.groups?.[groupId]?.[roomKey];
-    if (!room) return { ok: false, reason: "NO_ROOM" };
-    room.rewardClaimed = room.rewardClaimed || {};
-    if (room.rewardClaimed[actor.uid]) return { ok: false, reason: "ALREADY" };
-    room.rewardClaimed[actor.uid] = true;
-    saveSandboxRootForTrade(sb);
-    broadcastSandboxRoom(groupId, roomKey);
-  } else {
-    const claimRef = db.ref(`${DB_PATHS.GROUPS}/${groupId}/${roomKey}/rewardClaimed/${actor.uid}`);
-    const tx = await claimRef.transaction((cur) => (cur ? undefined : true));
-    if (!tx.committed) return { ok: false, reason: "ALREADY" };
-  }
+  const claimRef = db.ref(`${DB_PATHS.GROUPS}/${groupId}/${roomKey}/rewardClaimed/${actor.uid}`);
+  const tx = await claimRef.transaction((cur) => (cur ? undefined : true));
+  if (!tx.committed) return { ok: false, reason: "ALREADY" };
 
   if (window.UserStore) {
     await window.UserStore.updateProfile((p) => {

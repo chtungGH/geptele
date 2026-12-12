@@ -31,6 +31,7 @@ import {
   getWordZh,
   getWordPos
 } from "../../assets/js/wordMastery.js?v=20261212a";
+import { openUpgradeGate } from "../../assets/js/accessGate.js?v=20261212a";
 import {
   CHEER_PRESETS,
   FEED_REACTION_PRESETS,
@@ -38,16 +39,11 @@ import {
   getTaipeiWeekKey,
   getTaipeiMonthKey,
   pickDailyChallengeWords,
-  isUsingLocalSandbox,
-  getSandboxNoticeReason,
-  getSandboxPreviewRole,
-  setSandboxPreviewRole,
   canUserCreateGroup,
   canUserManageGroups,
   resolveGroupLicenseAccess,
   getCachedGroupLicenseAccess,
   getMemberRoleLabel,
-  seedDemoSandboxTeammates,
   loadUserGroupIds,
   subscribeGroup,
   createGroup,
@@ -66,21 +62,22 @@ import {
   updateMemberWishlist,
   getSavedActiveGroupId,
   setSavedActiveGroupId
-} from "../../assets/js/groupStore.js?v=20261212b";
+} from "../../assets/js/groupStore.js?v=20261212c";
 import {
   MAX_DAILY_GIFTS,
   ANY_CARD_ID,
   normalizeCardImg,
   countUserGiftsSentToday,
+  claimPendingIncomingCards,
   sendDirectCardGift,
   createTradeOffer,
   cancelTradeOffer,
   acceptTradeOffer
-} from "../../assets/js/groupTrade.js?v=20261212a";
-import { exportGroupCsv, printGroupReportA4 } from "../../assets/js/groupReport.js?v=20261212a";
-import { mountCoopBoggleView } from "./coopBoggleView.js?v=20261212a";
-import { mountCoopWordSearchView } from "./coopWordSearchView.js?v=20261212a";
-import { mountCoopCrosswordView } from "./coopCrosswordView.js?v=20261212a";
+} from "../../assets/js/groupTrade.js?v=20261212c";
+import { exportGroupCsv, printGroupReportA4 } from "../../assets/js/groupReport.js?v=20261212c";
+import { mountCoopBoggleView } from "./coopBoggleView.js?v=20261212c";
+import { mountCoopWordSearchView } from "./coopWordSearchView.js?v=20261212c";
+import { mountCoopCrosswordView } from "./coopCrosswordView.js?v=20261212c";
 
 const DEFAULT_AVATAR = "./assets/img/oxford/mascot-corgi.jpg";
 
@@ -254,6 +251,13 @@ export default {
       if (activeGroupId) {
         this._unsubGroup = subscribeGroup(activeGroupId, (snap) => {
           activeGroup = snap;
+          if (snap) {
+            claimPendingIncomingCards(activeGroupId, snap, db)
+              .then((cnt) => {
+                if (cnt > 0) window.showToast?.(`🎁 收到隊友寄來的 ${cnt} 張卡牌，已自動入庫！`, "success");
+              })
+              .catch(() => {});
+          }
           render();
         }, db);
       } else {
@@ -404,7 +408,7 @@ export default {
       const todayKey = getTaipeiTodayKey();
       const weekKey = getTaipeiWeekKey();
       const monthKey = getTaipeiMonthKey();
-      const previewRole = getSandboxPreviewRole();
+      const licAccess = getCachedGroupLicenseAccess();
 
       // 若正在合作單字遊戲分頁且同群組、同遊戲、同身分已掛載，避免外部事件把進行中棋盤整塊重刷
       const nextCoopKey = `${activeGroupId}::${activeCoopGame}::${canManage() ? "M" : "S"}::${uid}`;
@@ -425,32 +429,6 @@ export default {
       const wkNode = grp?.stats?.weekly?.[weekKey] || { totalCorrect: 0, goalTarget: 150, goalRewardPts: 50, goalClaimed: {}, byMember: {}, wrongCounts: {} };
       const moNode = grp?.stats?.monthly?.[monthKey] || { byMember: {}, wrongCounts: {} };
 
-      const sandboxBarHtml = isUsingLocalSandbox() ? `
-        <div class="p-3 rounded-2xl bg-amber-50/90 border border-amber-300 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="font-bold text-amber-950 flex items-center gap-1.5">
-            <i class="fa-solid fa-flask text-amber-700"></i>
-            <span>${escapeHtml(getSandboxNoticeReason())}</span>
-          </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="font-black text-amber-900">體驗身分：</span>
-            ${[
-              { k: "admin", l: "管理人" },
-              { k: "teacher", l: "老師" },
-              { k: "student", l: "學生" }
-            ].map((r) => `
-              <button type="button" data-sb-role="${r.k}" class="px-2.5 py-1 rounded-lg font-black border cursor-pointer ${
-                previewRole === r.k ? "bg-indigoInk text-white border-indigoInk" : "bg-white text-indigoInk border-amber-300 hover:bg-amber-100"
-              }">${r.l}</button>
-            `).join("")}
-            ${grp ? `
-              <button type="button" id="grp-seed-demo-btn" class="px-2.5 py-1 rounded-lg bg-jade hover:bg-emerald-700 text-white font-black cursor-pointer">
-                <i class="fa-solid fa-user-plus mr-1"></i>加入模擬隊友
-              </button>
-            ` : ""}
-          </div>
-        </div>
-      ` : "";
-
       const groupsHeroBannerHtml = `
         <section class="hero-banner-wrap relative overflow-hidden">
           <img src="./assets/img/oxford/hero-home.jpg" alt="GEPT 共學小組牛津柯基插畫" class="hero-banner-art" />
@@ -470,10 +448,8 @@ export default {
         </section>
       `;
 
-      const licAccess = getCachedGroupLicenseAccess();
-
-      // 正式授權未開通「小組開通」時顯示專屬鎖定引導頁
-      if (!isUsingLocalSandbox() && !licAccess.groupEnabled) {
+      // 未登入正式授權或尚未開通「小組開通」時，顯示簡潔清楚的專屬引導頁
+      if (!licAccess.groupEnabled) {
         container.innerHTML = `
           <div class="space-y-5 animate-fade-in">
             ${groupsHeroBannerHtml}
@@ -482,12 +458,22 @@ export default {
                 <i class="fa-solid fa-lock"></i>
               </div>
               <div class="space-y-1.5">
-                <h2 class="font-serif text-xl sm:text-2xl font-black text-indigoInk">本序號尚未開通「共學小組」功能</h2>
+                <h2 class="font-serif text-xl sm:text-2xl font-black text-indigoInk">
+                  ${licAccess.isTrial ? "「共學小組」為正式授權開通專屬功能" : "本序號尚未開通「共學小組」功能"}
+                </h2>
                 <p class="text-xs sm:text-sm text-mutedText max-w-lg mx-auto leading-relaxed">
-                  目前登入序號（<strong class="font-mono text-indigoInk">${escapeHtml(uid)}</strong>）尚未啟用共學小組權限。如需與班級、老師或家人一起組隊玩合作單字遊戲、挑戰每日同卷與交換重複卡牌，請聯繫官方 LINE 客服開通！
+                  ${licAccess.isTrial
+                    ? "目前為免費試用模式（50TEST）。請先登入已開通共學小組權限的正式授權序號，即可與班級、老師或家人組隊挑戰合作單字遊戲、每日同卷與卡牌互助！"
+                    : `目前登入序號（<strong class="font-mono text-indigoInk">${escapeHtml(uid)}</strong>）尚未啟用共學小組權限。如需開通與夥伴組隊共學，請聯繫官方 LINE 客服！`}
                 </p>
               </div>
               <div class="flex flex-wrap justify-center gap-3 pt-1">
+                ${licAccess.isTrial ? `
+                  <button type="button" id="grp-open-login-btn" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-indigoInk hover:bg-indigoLight text-white font-black text-xs sm:text-sm shadow cursor-pointer btn-storybook">
+                    <i class="fa-solid fa-key"></i>
+                    <span>輸入正式授權序號登入</span>
+                  </button>
+                ` : ""}
                 <a href="${escapeHtml(LINE_SUPPORT_URL)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm shadow btn-storybook">
                   <i class="fa-brands fa-line text-base"></i>
                   <span>聯繫官方 LINE 客服 ${escapeHtml(LINE_SUPPORT_ID)}</span>
@@ -496,60 +482,65 @@ export default {
             </div>
           </div>
         `;
+        const loginBtn = container.querySelector("#grp-open-login-btn");
+        if (loginBtn) loginBtn.onclick = () => openUpgradeGate();
         return;
       }
 
-      // 無小組時的歡迎頁（建立小組 / 輸入邀請碼加入）
+      const myRoleBadgeHtml = licAccess.groupRole === "admin"
+        ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-black">👑 管理者</span>`
+        : licAccess.groupRole === "teacher"
+          ? `<span class="px-2.5 py-0.5 rounded-full bg-indigo-100 border border-indigo-200 text-indigoInk text-[11px] font-black">📘 老師</span>`
+          : `<span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-jade text-[11px] font-black">🎓 學生</span>`;
+
+      // 無小組時的歡迎頁（管理者可建組或加入；老師／學生只顯示加入小組）
       if (!grp) {
         const presetCode = escapeHtml(licAccess.defaultInviteCode || "");
-        const roleNote = canCreate()
-          ? (presetCode ? `建立後將優先套用您的指定小隊邀請碼（${presetCode}）` : "建立後系統會自動產生 6 碼邀請碼供組員加入")
-          : (isUsingLocalSandbox()
-            ? "目前體驗身分為「學生／老師」，切換為「管理人」可建立新小組"
-            : `目前身分為「${licAccess.groupRole === "teacher" ? "老師" : "學生"}」，請向管理者取得 6 碼邀請碼加入小組`);
         container.innerHTML = `
           <div class="space-y-5 animate-fade-in">
             ${groupsHeroBannerHtml}
 
-            ${sandboxBarHtml}
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div class="${canCreate() ? "grid grid-cols-1 md:grid-cols-2 gap-5" : "max-w-xl mx-auto"}">
               <!-- 輸入邀請碼加入 -->
               <div class="academy-card p-6 space-y-4 border-t-4 border-t-jade">
-                <div class="flex items-center gap-2.5">
-                  <span class="w-10 h-10 rounded-xl bg-emerald-50 text-jade border border-emerald-200 flex items-center justify-center text-lg"><i class="fa-solid fa-ticket"></i></span>
-                  <div>
-                    <h2 class="font-serif font-black text-lg text-indigoInk">輸入 6 碼邀請碼加入小組</h2>
-                    <p class="text-xs text-mutedText">${presetCode ? `已自動帶入系統預設小隊邀請碼「${presetCode}」，直接點加入即可！` : "向老師或群組管理人取得 6 碼邀請碼即可加入"}</p>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2.5">
+                    <span class="w-10 h-10 rounded-xl bg-emerald-50 text-jade border border-emerald-200 flex items-center justify-center text-lg"><i class="fa-solid fa-ticket"></i></span>
+                    <div>
+                      <h2 class="font-serif font-black text-lg text-indigoInk">輸入 6 碼邀請碼加入小組</h2>
+                      <p class="text-xs text-mutedText">${presetCode ? `已自動帶入指定邀請碼「${presetCode}」，直接點擊加入即可！` : "向管理者或老師取得 6 碼邀請碼即可加入"}</p>
+                    </div>
                   </div>
+                  ${myRoleBadgeHtml}
                 </div>
                 <form id="grp-join-form" class="flex gap-2">
-                  <input type="text" id="grp-join-code" maxlength="8" value="${presetCode}" placeholder="例如：AB23CD" class="flex-1 px-4 py-2.5 rounded-xl bg-paper border border-[#CFD9E7] font-mono font-black uppercase tracking-widest text-indigoInk focus:outline-none focus:border-indigoInk" />
+                  <input type="text" id="grp-join-code" maxlength="8" value="${presetCode}" placeholder="例如：GQNU6B" class="flex-1 px-4 py-2.5 rounded-xl bg-paper border border-[#CFD9E7] font-mono font-black uppercase tracking-widest text-indigoInk focus:outline-none focus:border-indigoInk" />
                   <button type="submit" class="px-5 py-2.5 rounded-xl bg-jade hover:bg-emerald-700 text-white font-black text-sm cursor-pointer btn-storybook shrink-0">加入小組</button>
                 </form>
               </div>
 
-              <!-- 建立新小組 -->
-              <div class="academy-card p-6 space-y-4 border-t-4 border-t-indigoInk">
-                <div class="flex items-center gap-2.5">
-                  <span class="w-10 h-10 rounded-xl bg-indigo-50 text-indigoInk border border-indigo-200 flex items-center justify-center text-lg"><i class="fa-solid fa-people-group"></i></span>
-                  <div>
-                    <h2 class="font-serif font-black text-lg text-indigoInk">建立新的 GEPT 共學小組</h2>
-                    <p class="text-xs text-mutedText">${roleNote}</p>
+              ${canCreate() ? `
+                <!-- 建立新小組（僅管理者顯示） -->
+                <div class="academy-card p-6 space-y-4 border-t-4 border-t-indigoInk">
+                  <div class="flex items-center gap-2.5">
+                    <span class="w-10 h-10 rounded-xl bg-indigo-50 text-indigoInk border border-indigo-200 flex items-center justify-center text-lg"><i class="fa-solid fa-people-group"></i></span>
+                    <div>
+                      <h2 class="font-serif font-black text-lg text-indigoInk">建立新的 GEPT 共學小組</h2>
+                      <p class="text-xs text-mutedText">${presetCode ? `建立後將優先套用您的指定小隊邀請碼「${presetCode}」` : "建立後系統會自動產生 6 碼邀請碼供組員加入"}</p>
+                    </div>
                   </div>
+                  <form id="grp-create-form" class="space-y-2.5">
+                    <input type="text" id="grp-create-name" maxlength="24" placeholder="小組名稱（例如：五年三班 GEPT 衝刺團）" class="w-full px-4 py-2.5 rounded-xl bg-paper border border-[#CFD9E7] text-sm font-bold text-indigoInk focus:outline-none focus:border-indigoInk" />
+                    <input type="text" id="grp-create-desc" maxlength="60" placeholder="一句共學口號（選填，例如：每天 10 題一起過初級！）" class="w-full px-4 py-2 rounded-xl bg-paper border border-[#CFD9E7] text-xs font-bold text-mutedText focus:outline-none focus:border-indigoInk" />
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-indigoInk hover:bg-indigoLight text-white font-black text-sm cursor-pointer btn-storybook">
+                      <i class="fa-solid fa-plus mr-1"></i>立即建立共學小組
+                    </button>
+                  </form>
                 </div>
-                <form id="grp-create-form" class="space-y-2.5">
-                  <input type="text" id="grp-create-name" maxlength="24" placeholder="小組名稱（例如：五年三班 GEPT 衝刺團）" ${!canCreate() ? "disabled" : ""} class="w-full px-4 py-2.5 rounded-xl bg-paper border border-[#CFD9E7] text-sm font-bold text-indigoInk focus:outline-none focus:border-indigoInk disabled:opacity-50" />
-                  <input type="text" id="grp-create-desc" maxlength="60" placeholder="一句共學口號（選填，例如：每天 10 題一起過初級！）" ${!canCreate() ? "disabled" : ""} class="w-full px-4 py-2 rounded-xl bg-paper border border-[#CFD9E7] text-xs font-bold text-mutedText focus:outline-none focus:border-indigoInk disabled:opacity-50" />
-                  <button type="submit" ${!canCreate() ? "disabled" : ""} class="w-full py-2.5 rounded-xl bg-indigoInk hover:bg-indigoLight text-white font-black text-sm cursor-pointer btn-storybook disabled:opacity-50">
-                    <i class="fa-solid fa-plus mr-1"></i>立即建立共學小組
-                  </button>
-                </form>
-              </div>
+              ` : ""}
             </div>
           </div>
         `;
-        bindCommonEvents();
         bindEmptyStateEvents();
         return;
       }
@@ -1052,7 +1043,6 @@ export default {
       container.innerHTML = `
         <div class="space-y-5 animate-fade-in">
           ${groupsHeroBannerHtml}
-          ${sandboxBarHtml}
 
           <!-- 小組頂部摘要標頭卡 -->
           <section class="academy-card p-5 border-t-4 border-t-indigoInk space-y-4">
@@ -1060,6 +1050,7 @@ export default {
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="seal-stamp text-[11px] px-2.5 py-0.5">GEPT 共學小組</span>
+                  ${myRoleBadgeHtml}
                   <span class="px-2.5 py-0.5 rounded-full bg-paperDark border border-[#CFD9E7] text-xs font-mono font-black text-indigoInk">
                     邀請碼：${escapeHtml(meta.inviteCode || "--")}
                   </span>
@@ -1100,7 +1091,6 @@ export default {
         </div>
       `;
 
-      bindCommonEvents();
       bindGroupDashboardEvents();
 
       if (activeTab === "coop_games") {
@@ -1146,24 +1136,6 @@ export default {
             });
           }
         }
-      }
-    };
-
-    const bindCommonEvents = () => {
-      container.querySelectorAll("[data-sb-role]").forEach((btn) => {
-        btn.onclick = () => {
-          setSandboxPreviewRole(btn.getAttribute("data-sb-role"));
-          window.showToast?.(`已切換體驗身分為「${btn.textContent}」`, "info");
-          render();
-        };
-      });
-      const seedBtn = container.querySelector("#grp-seed-demo-btn");
-      if (seedBtn) {
-        seedBtn.onclick = () => {
-          if (seedDemoSandboxTeammates(activeGroupId, cardsMeta, fullBank)) {
-            window.showToast?.("已加入 2 位模擬隊友（林小美 Amy、陳小豪 Leo）與範例錯題／換卡單！", "success");
-          }
-        };
       }
     };
 

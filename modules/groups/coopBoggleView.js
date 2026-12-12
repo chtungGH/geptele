@@ -10,8 +10,7 @@ import {
   getFirebaseDb
 } from "../../assets/js/firebaseConfig.js?v=20261212a";
 import { getWordZh } from "../../assets/js/wordMastery.js?v=20261212a";
-import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261212b";
-import { normalizeCardImg } from "../../assets/js/groupTrade.js?v=20261212a";
+import { normalizeCardImg } from "../../assets/js/groupTrade.js?v=20261212c";
 import {
   BOGGLE_SIZES,
   buildBoggleDictionaryAsync,
@@ -31,9 +30,8 @@ import {
   startNewCoopBoggleRoom,
   claimCoopBoggleWord,
   finishCoopBoggleRoom,
-  claimCoopMilestoneReward,
-  simulateSandboxTeammateFind
-} from "../../assets/js/groupBoggleStore.js?v=20261212a";
+  claimCoopMilestoneReward
+} from "../../assets/js/groupBoggleStore.js?v=20261212c";
 
 const DEFAULT_AVATAR = "./assets/img/oxford/mascot-corgi.jpg";
 
@@ -92,7 +90,7 @@ export function mountCoopBoggleView(slotEl, {
   let unmounted = false;
   let dict = null;
   let room = null;
-  let connState = "sandbox"; // "online" | "reconnecting" | "sandbox"
+  let connState = "online"; // "online" | "reconnecting"
   let cachedRoomId = "";
   let baseBoard = null;
   let displayBoard = null;
@@ -443,13 +441,10 @@ export function mountCoopBoggleView(slotEl, {
   };
 
   const renderConnBadge = () => {
-    if (connState === "online") {
-      return `<span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-jade text-[11px] font-black"><i class="fa-solid fa-circle text-[7px] mr-1"></i>雲端即時同步</span>`;
-    }
     if (connState === "reconnecting") {
       return `<span class="px-2.5 py-1 rounded-full bg-amber-100 border border-amber-400 text-amber-950 text-[11px] font-black animate-pulse"><i class="fa-solid fa-wifi mr-1"></i>網路重連中...</span>`;
     }
-    return `<span class="px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigoInk text-[11px] font-black"><i class="fa-solid fa-flask mr-1"></i>本機多分頁同步</span>`;
+    return `<span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-jade text-[11px] font-black"><i class="fa-solid fa-circle text-[7px] mr-1"></i>雲端即時同步</span>`;
   };
 
   const render = () => {
@@ -701,11 +696,6 @@ export function mountCoopBoggleView(slotEl, {
           </div>
 
           <div class="flex flex-wrap items-center gap-1.5 text-xs">
-            ${isUsingLocalSandbox() && !isFinished ? `
-              <button type="button" id="cbg-sim-teammate" class="px-2.5 py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 border border-sky-300 text-indigoInk font-black cursor-pointer" title="本機測試：模擬隊友即時挖出 1 個新字">
-                <i class="fa-solid fa-robot mr-1"></i>模擬隊友挖 1 字
-              </button>
-            ` : ""}
             ${canManage ? `
               <select id="cbg-new-size" class="bg-paper border border-[#CFD9E7] rounded-xl px-2.5 py-1.5 font-black text-indigoInk cursor-pointer">
                 ${BOGGLE_SIZES.map((s) => `<option value="${s.size}" ${s.size === selectedSize ? "selected" : ""}>${s.label}</option>`).join("")}
@@ -952,19 +942,6 @@ export function mountCoopBoggleView(slotEl, {
           window.showToast?.("🏁 本盤合作 Boggle 已結算，揭曉全盤寶藏！", "success");
         } catch (err) {
           window.showToast?.(err.message || "結束失敗", "error");
-        }
-      };
-    }
-
-    // 模擬隊友挖 1 字（本機沙盒專用）
-    const simBtn = slotEl.querySelector("#cbg-sim-teammate");
-    if (simBtn) {
-      simBtn.onclick = () => {
-        const res = simulateSandboxTeammateFind(groupId, baseBoard);
-        if (res) {
-          window.SoundFX?.playCoin?.();
-        } else {
-          window.showToast?.("全盤已經沒有未找到的單字囉！", "info");
         }
       };
     }

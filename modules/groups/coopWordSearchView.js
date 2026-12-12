@@ -23,8 +23,7 @@ import {
   endCoopWordSearchRoom,
   claimCoopClearReward,
   buildCoopContributorRank
-} from "../../assets/js/groupCoopGamesStore.js?v=20261212a";
-import { isUsingLocalSandbox } from "../../assets/js/groupStore.js?v=20261212b";
+} from "../../assets/js/groupCoopGamesStore.js?v=20261212c";
 
 function reconstructGrid(gridFlat, size) {
   const s = Number(size || 11);
@@ -186,7 +185,7 @@ export function mountCoopWordSearchView(container, {
       return;
     }
 
-    const res = await claimCoopWordSearchWord(groupId, matched, {}, db);
+    const res = await claimCoopWordSearchWord(groupId, matched, db);
     if (res.ok) {
       window.SoundFX?.playCoin?.();
       if (res.cleared) {
@@ -233,13 +232,10 @@ export function mountCoopWordSearchView(container, {
   window.addEventListener("pointerup", onWindowPointerUp);
 
   const renderConnBadge = () => {
-    if (connState === "online") {
-      return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-jade text-[11px] font-black"><span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>雲端即時連線</span>`;
-    }
     if (connState === "reconnecting") {
       return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-black"><span class="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>斷線重連中</span>`;
     }
-    return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigoInk text-[11px] font-black"><i class="fa-solid fa-flask text-[10px]"></i>本機沙盒同步</span>`;
+    return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-jade text-[11px] font-black"><span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>雲端即時連線</span>`;
   };
 
   const render = () => {
@@ -312,11 +308,6 @@ export function mountCoopWordSearchView(container, {
     const size = Number(room.size || 11);
     const grid = reconstructGrid(room.gridFlat, size);
     const cellTextCls = size <= 9 ? "text-base sm:text-lg" : size <= 11 ? "text-sm sm:text-base" : "text-xs sm:text-sm";
-    const sandboxSimBtn = isUsingLocalSandbox() && isPlaying ? `
-      <button type="button" id="cws-sim-teammate" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-[11px] font-black cursor-pointer">
-        🤖 模擬隊友找 1 字
-      </button>
-    ` : "";
 
     container.innerHTML = `
       <div class="space-y-4">
@@ -331,7 +322,6 @@ export function mountCoopWordSearchView(container, {
               <span class="text-xs font-bold text-mutedText">開盤：${escapeHtml(room.createdByName || "管理人")}</span>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
-              ${sandboxSimBtn}
               ${renderConnBadge()}
             </div>
           </div>
@@ -570,26 +560,6 @@ export function mountCoopWordSearchView(container, {
           placed: words.map((w) => ({ ...w, cells: getWordCells(w) }))
         };
         printWordSearchA4(fakePuzzle, { clueMode, libraryName: `${groupName} 合作字海`, userId: uid });
-      };
-    }
-
-    const simBtn = container.querySelector("#cws-sim-teammate");
-    if (simBtn && room) {
-      simBtn.onclick = async () => {
-        const words = Array.isArray(room.words) ? room.words : Object.values(room.words || {});
-        const foundMap = room.found || {};
-        const remaining = words.filter((w) => !foundMap[`w_${w.id}`]);
-        if (remaining.length === 0) return;
-        const pick = remaining[Math.floor(Math.random() * remaining.length)];
-        const others = Object.values(membersMap || {}).filter((m) => m && m.uid && m.uid !== uid);
-        const bot = others.length > 0
-          ? others[Math.floor(Math.random() * others.length)]
-          : { uid: "DEMO_AMY", name: "林小美 Amy" };
-        const res = await claimCoopWordSearchWord(groupId, pick, { overrideActor: { uid: bot.uid, name: bot.name } }, db);
-        if (res.ok) {
-          window.SoundFX?.playTap?.();
-          setFeedback(`✨ 隊友 ${bot.name} 剛剛找到了「${pick.upper}」（${pick.zh}）！`, "info");
-        }
       };
     }
 

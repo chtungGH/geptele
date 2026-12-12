@@ -1,36 +1,186 @@
 {
-  "_comment": "請將下方 gept_groups 與 gept_group_invites 兩個區塊合併貼入 Firebase Console → Realtime Database → Rules 的 rules 物件內（絕不會動到您原本的 licenses / users / GEPT_Core_Basic 規則）",
-  "gept_groups": {
-    "$groupId": {
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "GEPT_Core_Basic": {
       ".read": true,
-      ".write": true,
-      "boggleRoom": {
-        "found": {
-          "$word": {
-            ".validate": "newData.hasChildren(['word', 'uid', 'name', 'score', 'at'])"
-          }
-        }
-      },
-      "wordSearchRoom": {
-        "found": {
-          "$slotKey": {
-            ".validate": "newData.hasChildren(['wordIdx', 'upper', 'uid', 'name', 'at'])"
-          }
-        }
-      },
-      "crosswordRoom": {
-        "solved": {
-          "$slotKey": {
-            ".validate": "newData.hasChildren(['wordIdx', 'upper', 'uid', 'name', 'at'])"
+      ".write": false
+    },
+    "GEPT_Core_Sentences": {
+      ".read": false,
+      ".write": false,
+      "$wordId": {
+        ".read": true
+      }
+    },
+    "reading_quizzes": {
+      ".read": true,
+      ".write": false
+    },
+    "cards_meta": {
+      ".read": true,
+      ".write": false
+    },
+    "avatars": {
+      ".read": true,
+      ".write": false
+    },
+    "announcements": {
+      ".read": true,
+      ".write": false
+    },
+    "game_config": {
+      ".read": true,
+      ".write": false
+    },
+    "meta": {
+      "versions": {
+        ".read": true,
+        ".write": false
+      }
+    },
+
+    "licenses": {
+      ".read": false,
+      ".write": false,
+      "$uid": {
+        ".read": true,
+        ".write": false,
+
+        "status": { ".write": false },
+        "maxdevice": { ".write": false },
+        "maxDevices": { ".write": false },
+        "expireDate": { ".write": false },
+        "groupEnabled": { ".write": false },
+        "groupRole": { ".write": false },
+        "isGroupAdmin": { ".write": false },
+        "defaultInviteCode": { ".write": false },
+
+        "coins": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'",
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000"
+        },
+        "cards": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'"
+        },
+        "theme": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'",
+          ".validate": "newData.isString() && newData.val().length <= 32"
+        },
+        "avatarId": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'",
+          ".validate": "newData.isString() && newData.val().length <= 64"
+        },
+        "avatarUrl": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'",
+          ".validate": "newData.isString() && newData.val().length <= 500"
+        },
+        "streak": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'",
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "lastCheckinDate": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'",
+          ".validate": "newData.isString() && newData.val().length <= 20"
+        },
+        "latestLoginDate": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'",
+          ".validate": "newData.isString() && newData.val().length <= 20"
+        },
+        "checkinHistory": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'"
+        },
+        "practiceStats": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'"
+        },
+        "questionStats": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'"
+        },
+        "totalPractice": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'",
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "progress": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'"
+        },
+        "wordMastery": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'"
+        },
+        "wordMasteryConfig": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'"
+        },
+        "wrongBook": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'"
+        },
+        "ownedSkins": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'"
+        },
+        "activeSkin": {
+          ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'"
+        },
+        "activeSessions": {
+          "$deviceId": {
+            ".write": "$uid != '50TEST' && root.child('licenses').child($uid).exists() && (root.child('licenses').child($uid).child('status').val() == '啟用' || !newData.exists())"
           }
         }
       }
-    }
-  },
-  "gept_group_invites": {
-    "$inviteCode": {
-      ".read": true,
-      ".write": true
+    },
+
+    "users": {
+      ".read": false,
+      ".write": false,
+      "$uid": {
+        ".read": "$uid != '50TEST' && root.child('licenses').child($uid).exists()",
+        ".write": "$uid != '50TEST' && root.child('licenses').child($uid).child('status').val() == '啟用'"
+      }
+    },
+
+    "gept_groups": {
+      ".read": false,
+      ".write": false,
+      "$groupId": {
+        ".read": true,
+        ".write": true,
+        "boggleRoom": {
+          "found": {
+            "$word": {
+              ".validate": "newData.hasChildren(['word', 'uid', 'name', 'score', 'at'])"
+            }
+          }
+        },
+        "wordSearchRoom": {
+          "found": {
+            "$slotKey": {
+              ".validate": "newData.hasChildren(['wordIdx', 'upper', 'uid', 'name', 'at'])"
+            }
+          }
+        },
+        "crosswordRoom": {
+          "solved": {
+            "$slotKey": {
+              ".validate": "newData.hasChildren(['wordIdx', 'upper', 'uid', 'name', 'at'])"
+            }
+          }
+        }
+      }
+    },
+
+    "gept_group_invites": {
+      ".read": false,
+      ".write": false,
+      "$inviteCode": {
+        ".read": true,
+        ".write": true
+      }
+    },
+
+    "user_feedback": {
+      ".read": false,
+      ".write": false,
+      "$fbId": {
+        ".write": "!data.exists() && newData.exists()"
+      }
     }
   }
 }

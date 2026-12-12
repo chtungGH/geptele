@@ -1,30 +1,25 @@
-// assets/js/groupTrade.js?v=20261210d
-// GEPT 共學小組「卡牌互助中心」引擎（直接送卡 ＋ 自由換卡，重複卡保護 >= 2 張）
+// assets/js/groupTrade.js?v=20261212c
+// GEPT 共學小組「卡牌互助中心」純 Firebase RTDB 正式引擎（直接送卡 ＋ 自由換卡，重複卡保護 >= 2 張）
 
-import { getFirebaseDb } from "./firebaseConfig.js?v=20261212a";
-import { isTrialMode } from "./accessGate.js?v=20261212a";
-import {
-  getTaipeiTodayKey,
-  isUsingLocalSandbox,
-  getSandboxRootForTrade,
-  saveSandboxRootForTrade,
-  pushGroupFeed
-} from "./groupStore.js?v=20261212b";
+import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261212a";
+import { getTaipeiTodayKey, pushGroupFeed } from "./groupStore.js?v=20261212c";
 
 export const MAX_DAILY_TRADES = 3;
 export const MAX_DAILY_GIFTS = 5;
 export const ANY_CARD_ID = "__ANY_SAME_RARITY__";
 
-function notifySandboxChanged() {
-  try { window.dispatchEvent(new CustomEvent("gept:sandbox-group-updated")); } catch {}
-}
-
 function getActor() {
   const snap = window.UserStore?.getState?.() || {};
-  const uid = String(snap.userId || "50TEST").trim().toUpperCase();
+  const uid = String(snap.userId || "").trim().toUpperCase();
   const p = snap.profile || {};
-  const name = String(p.name || "").trim() || (uid === "50TEST" ? "試用學員" : uid);
+  const name = String(p.name || "").trim() || uid;
   return { uid, name, cards: p.cards || {} };
+}
+
+function assertDb(db) {
+  const inst = db || getFirebaseDb();
+  if (!inst) throw new Error("無法連線至 Firebase 雲端資料庫");
+  return inst;
 }
 
 export function normalizeCardImg(rawUrl) {
@@ -37,10 +32,59 @@ export function normalizeCardImg(rawUrl) {
 export function countUserGiftsSentToday(giftsObj = {}, uid = "") {
   const today = getTaipeiTodayKey();
   const cleanUid = String(uid || "").toUpperCase();
-  return Object.values(giftsObj || {}).filter((g) => g && g.fromUid === cleanUid && (g.createdDate || getTaipeiTodayKey(g.createdAt || 0)) === today).length;
+  return Object.values(giftsObj || {}).filter(
+    (g) => g && g.fromUid === cleanUid && (g.createdDate || getTaipeiTodayKey(g.createdAt || 0)) === today
+  ).length;
+}
+
+/**
+ * 自動領取寄給目前登入帳號的待領贈卡與已完成交換卡（避免遺漏入庫）
+ */
+export async function claimPendingIncomingCards(groupId, grpSnapshot, db = getFirebaseDb()) {
+  const inst = db || getFirebaseDb();
+  const actor = getActor();
+  const store = window.UserStore;
+  if (!inst || !groupId || !actor.uid || !store?.updateProfile || !grpSnapshot) return 0;
+
+  let receivedCount = 0;
+  const gifts = grpSnapshot.gifts || {};
+  for (const [gid, g] of Object.entries(gifts)) {
+    if (!g || g.status !== "pending" || g.toUid !== actor.uid || !g.cardId) continue;
+    const tx = await inst.ref(`${DB_PATHS.GROUPS}/${groupId}/gifts/${gid}/status`).transaction((cur) => {
+      return cur === "pending" ? "claimed" : undefined;
+    });
+    if (tx.committed) {
+      await store.updateProfile((p) => {
+        p.cards = p.cards || {};
+        p.cards[g.cardId] = Number(p.cards[g.cardId] || 0) + 1;
+      }, "group:giftReceived");
+      receivedCount++;
+    }
+  }
+
+  const trades = grpSnapshot.trades || {};
+  for (const [tid, tr] of Object.entries(trades)) {
+    if (!tr || tr.status !== "completed" || tr.fromUid !== actor.uid || tr.fromClaimed || !tr.deliveredCardId) continue;
+    const tx = await inst.ref(`${DB_PATHS.GROUPS}/${groupId}/trades/${tid}/fromClaimed`).transaction((cur) => {
+      return cur ? undefined : true;
+    });
+    if (tx.committed) {
+      await store.updateProfile((p) => {
+        p.cards = p.cards || {};
+        p.cards[tr.deliveredCardId] = Number(p.cards[tr.deliveredCardId] || 0) + 1;
+      }, "group:tradeDelivered");
+      receivedCount++;
+    }
+  }
+
+  if (receivedCount > 0) {
+    window.forceSyncHeaderFromStore?.();
+  }
+  return receivedCount;
 }
 
 export async function sendDirectCardGift(groupId, { card, targetUid, targetName, allGifts = {} } = {}, db = getFirebaseDb()) {
+  const inst = assertDb(db);
   const actor = getActor();
   const store = window.UserStore;
   if (!groupId || !card?.id) throw new Error("請選擇要贈送的重複卡牌");
@@ -77,30 +121,18 @@ export async function sendDirectCardGift(groupId, { card, targetUid, targetName,
     window.forceSyncHeaderFromStore?.();
   }
 
-  if (isUsingLocalSandbox() || isTrialMode() || !db) {
-    const sb = getSandboxRootForTrade();
-    const grp = sb.groups[groupId];
-    if (grp) {
-      grp.gifts = grp.gifts || {};
-      grp.gifts[gid] = giftObj;
-      if (grp.members?.[cleanTarget]?.wishlist) {
-        grp.members[cleanTarget].wishlist = grp.members[cleanTarget].wishlist.filter((id) => id !== card.id);
-      }
-      saveSandboxRootForTrade(sb);
-      notifySandboxChanged();
-    }
-  }
-
+  await inst.ref(`${DB_PATHS.GROUPS}/${groupId}/gifts/${gid}`).set(giftObj);
   await pushGroupFeed(groupId, {
     type: "card_gift",
     actorUid: actor.uid,
     actorName: actor.name,
     payload: { targetUid: cleanTarget, targetName: giftObj.toName, cardName: giftObj.cardName }
-  }, db);
+  }, inst);
   return giftObj;
 }
 
 export async function createTradeOffer(groupId, { offerCard, wantCard = null } = {}, db = getFirebaseDb()) {
+  const inst = assertDb(db);
   const actor = getActor();
   const store = window.UserStore;
   if (!groupId || !offerCard?.id) throw new Error("請選擇要上架交換的多餘卡牌");
@@ -123,6 +155,7 @@ export async function createTradeOffer(groupId, { offerCard, wantCard = null } =
     offerImageUrl: normalizeCardImg(offerCard.imageUrl),
     wantCardId: wantId,
     wantCardName: wantId === ANY_CARD_ID ? "任一張重複卡（不指定）" : (wantCard.name || wantId),
+    fromClaimed: false,
     createdAt: Date.now()
   };
 
@@ -134,39 +167,34 @@ export async function createTradeOffer(groupId, { offerCard, wantCard = null } =
     window.forceSyncHeaderFromStore?.();
   }
 
-  if (isUsingLocalSandbox() || isTrialMode() || !db) {
-    const sb = getSandboxRootForTrade();
-    if (sb.groups[groupId]) {
-      sb.groups[groupId].trades = sb.groups[groupId].trades || {};
-      sb.groups[groupId].trades[tid] = tradeObj;
-      saveSandboxRootForTrade(sb);
-      notifySandboxChanged();
-    }
-  }
+  await inst.ref(`${DB_PATHS.GROUPS}/${groupId}/trades/${tid}`).set(tradeObj);
   return tradeObj;
 }
 
 export async function cancelTradeOffer(groupId, tradeId, db = getFirebaseDb()) {
+  const inst = assertDb(db);
   const actor = getActor();
   const store = window.UserStore;
-  if (isUsingLocalSandbox() || isTrialMode() || !db) {
-    const sb = getSandboxRootForTrade();
-    const tr = sb.groups[groupId]?.trades?.[tradeId];
-    if (!tr || tr.status !== "open" || tr.fromUid !== actor.uid) throw new Error("無法取消此掛單");
-    tr.status = "cancelled";
-    saveSandboxRootForTrade(sb);
-    if (store?.updateProfile) {
-      await store.updateProfile((p) => {
-        p.cards = p.cards || {};
-        p.cards[tr.offerCardId] = Number(p.cards[tr.offerCardId] || 0) + 1;
-      }, "group:tradeCancel");
-      window.forceSyncHeaderFromStore?.();
-    }
-    notifySandboxChanged();
+  const trRef = inst.ref(`${DB_PATHS.GROUPS}/${groupId}/trades/${tradeId}`);
+  let offerCardId = "";
+  const tx = await trRef.transaction((tr) => {
+    if (!tr || tr.status !== "open" || tr.fromUid !== actor.uid) return undefined;
+    offerCardId = tr.offerCardId;
+    return { ...tr, status: "cancelled", cancelledAt: Date.now() };
+  });
+  if (!tx.committed || !offerCardId) throw new Error("無法取消此掛單（可能已被交換）");
+
+  if (store?.updateProfile) {
+    await store.updateProfile((p) => {
+      p.cards = p.cards || {};
+      p.cards[offerCardId] = Number(p.cards[offerCardId] || 0) + 1;
+    }, "group:tradeCancel");
+    window.forceSyncHeaderFromStore?.();
   }
 }
 
 export async function acceptTradeOffer(groupId, tradeId, myCard, db = getFirebaseDb()) {
+  const inst = assertDb(db);
   const actor = getActor();
   const store = window.UserStore;
   if (!myCard?.id) throw new Error("請選擇要拿來交換的重複卡牌");
@@ -174,38 +202,42 @@ export async function acceptTradeOffer(groupId, tradeId, myCard, db = getFirebas
     throw new Error(`「${myCard.name}」至少須持有 2 張以上才能用來交換喔！`);
   }
 
-  if (isUsingLocalSandbox() || isTrialMode() || !db) {
-    const sb = getSandboxRootForTrade();
-    const tr = sb.groups[groupId]?.trades?.[tradeId];
-    if (!tr || tr.status !== "open") throw new Error("此交換單已完成或已取消");
-    tr.status = "completed";
-    tr.toUid = actor.uid;
-    tr.toName = actor.name;
-    tr.deliveredCardId = myCard.id;
-    tr.deliveredCardName = myCard.name || myCard.id;
-    tr.completedAt = Date.now();
-    saveSandboxRootForTrade(sb);
+  const trRef = inst.ref(`${DB_PATHS.GROUPS}/${groupId}/trades/${tradeId}`);
+  let finalTrade = null;
+  const tx = await trRef.transaction((tr) => {
+    if (!tr || tr.status !== "open" || tr.fromUid === actor.uid) return undefined;
+    finalTrade = {
+      ...tr,
+      status: "completed",
+      toUid: actor.uid,
+      toName: actor.name,
+      deliveredCardId: myCard.id,
+      deliveredCardName: myCard.name || myCard.id,
+      completedAt: Date.now()
+    };
+    return finalTrade;
+  });
 
-    if (store?.updateProfile) {
-      await store.updateProfile((p) => {
-        p.cards = p.cards || {};
-        if (Number(p.cards[myCard.id] || 0) >= 2) p.cards[myCard.id] -= 1;
-        p.cards[tr.offerCardId] = Number(p.cards[tr.offerCardId] || 0) + 1;
-      }, "group:tradeAccept");
-      window.forceSyncHeaderFromStore?.();
-    }
+  if (!tx.committed || !finalTrade) throw new Error("此交換單已完成或已取消");
 
-    await pushGroupFeed(groupId, {
-      type: "trade_done",
-      actorUid: actor.uid,
-      actorName: actor.name,
-      payload: {
-        partnerName: tr.fromName,
-        deliveredCardName: myCard.name || myCard.id,
-        offerCardName: tr.offerCardName
-      }
-    }, db);
-    notifySandboxChanged();
-    return tr;
+  if (store?.updateProfile) {
+    await store.updateProfile((p) => {
+      p.cards = p.cards || {};
+      if (Number(p.cards[myCard.id] || 0) >= 2) p.cards[myCard.id] -= 1;
+      p.cards[finalTrade.offerCardId] = Number(p.cards[finalTrade.offerCardId] || 0) + 1;
+    }, "group:tradeAccept");
+    window.forceSyncHeaderFromStore?.();
   }
+
+  await pushGroupFeed(groupId, {
+    type: "trade_done",
+    actorUid: actor.uid,
+    actorName: actor.name,
+    payload: {
+      partnerName: finalTrade.fromName,
+      deliveredCardName: myCard.name || myCard.id,
+      offerCardName: finalTrade.offerCardName
+    }
+  }, inst);
+  return finalTrade;
 }
