@@ -8,8 +8,8 @@ import {
   WORDSEARCH_PRESETS,
   generateWordSearchPuzzle,
   snapLineBetween,
-  printWordSearchA4
-} from "../../assets/js/wordSearchEngine.js?v=20261212a";
+  openWordSearchPdfModal
+} from "../../assets/js/wordSearchEngine.js?v=20261216b";
 
 export function launchWordSearchGame({
   stageEl,
@@ -349,9 +349,6 @@ export function launchWordSearchGame({
           }">
             ${clueMode === "en" ? "👀 看英文找字" : "🧠 看中文找英文"}
           </button>
-          <button type="button" id="ws-print-btn" class="px-3 py-1.5 rounded-xl bg-white hover:bg-paperDark border border-[#CFD9E7] text-indigoInk font-black cursor-pointer" title="列印無答案 A4 紙本找字學習單">
-            <i class="fa-solid fa-print text-jade mr-1"></i>印 A4 找字單
-          </button>
         </div>
 
         <span class="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-jade text-xs font-black">
@@ -410,6 +407,9 @@ export function launchWordSearchGame({
               <button type="button" id="ws-new-btn" class="px-3.5 py-2 rounded-xl bg-white hover:bg-paperDark border border-[#CFD9E7] text-indigoInk text-xs font-bold cursor-pointer">
                 <i class="fa-solid fa-shuffle mr-1"></i>換新盤
               </button>
+              <button type="button" id="ws-export-pdf-btn" class="px-3.5 py-2 rounded-xl bg-jade hover:bg-emerald-700 text-white text-xs font-black shadow-sm cursor-pointer btn-storybook" title="輸出 A4 紙本找字 PDF（可選含家長解答卷）">
+                <i class="fa-solid fa-file-pdf mr-1"></i>輸出 PDF
+              </button>
             </div>
           ` : ""}
         </div>
@@ -432,6 +432,9 @@ export function launchWordSearchGame({
                 <button type="button" id="ws-done-menu" class="px-4 py-2 rounded-xl bg-white hover:bg-paperDark border border-[#CFD9E7] text-indigoInk text-xs sm:text-sm font-bold cursor-pointer">回遊戲選單</button>
                 <button type="button" id="ws-done-next" class="px-5 py-2 rounded-xl bg-jade hover:bg-emerald-700 text-white text-xs sm:text-sm font-black shadow cursor-pointer btn-storybook">
                   <i class="fa-solid fa-rotate-right mr-1"></i>挑戰下一盤
+                </button>
+                <button type="button" id="ws-done-pdf-btn" class="px-4 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-emerald-300 text-jade text-xs sm:text-sm font-black cursor-pointer">
+                  <i class="fa-solid fa-file-pdf mr-1"></i>輸出 PDF
                 </button>
               </div>
             </div>
@@ -542,13 +545,20 @@ export function launchWordSearchGame({
       renderStage();
     };
 
-    stageEl.querySelector("#ws-print-btn").onclick = () => {
-      printWordSearchA4(puzzle, {
+    const openPdfExport = () => {
+      window.SoundFX?.playTap?.();
+      openWordSearchPdfModal(puzzle, {
         clueMode,
         libraryName: getActiveLibName(),
         userId: getActiveUserId()
       });
     };
+
+    const exportPdfBtn = stageEl.querySelector("#ws-export-pdf-btn");
+    if (exportPdfBtn) exportPdfBtn.onclick = openPdfExport;
+
+    const donePdfBtn = stageEl.querySelector("#ws-done-pdf-btn");
+    if (donePdfBtn) donePdfBtn.onclick = openPdfExport;
 
     // 綁定棋盤磁吸直線拖曳與兩點點擊
     const boardWrap = stageEl.querySelector("#ws-board-wrap");

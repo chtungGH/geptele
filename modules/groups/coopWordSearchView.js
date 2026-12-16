@@ -12,8 +12,8 @@ import {
   WORDSEARCH_PRESETS,
   generateWordSearchPuzzle,
   snapLineBetween,
-  printWordSearchA4
-} from "../../assets/js/wordSearchEngine.js?v=20261212a";
+  openWordSearchPdfModal
+} from "../../assets/js/wordSearchEngine.js?v=20261216b";
 import {
   COOP_WS_REWARDS,
   subscribeCoopGameRoom,
@@ -343,8 +343,8 @@ export function mountCoopWordSearchView(container, {
                 <button type="button" id="cws-clue-en" class="px-2.5 py-1 rounded-lg cursor-pointer transition ${clueMode === "en" ? "bg-indigoInk text-white" : "text-mutedText hover:text-indigoInk"}">👀 看英文找字</button>
                 <button type="button" id="cws-clue-zh" class="px-2.5 py-1 rounded-lg cursor-pointer transition ${clueMode === "zh" ? "bg-indigoInk text-white" : "text-mutedText hover:text-indigoInk"}">🧠 看中文找英文</button>
               </div>
-              <button type="button" id="cws-print-btn" class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-paperDark border border-[#CFD9E7] text-indigoInk text-[11px] font-black cursor-pointer">
-                🖨️ 印 A4 單
+              <button type="button" id="cws-print-btn" class="px-2.5 py-1.5 rounded-xl bg-jade hover:bg-emerald-700 text-white text-[11px] font-black shadow-xs cursor-pointer">
+                <i class="fa-solid fa-file-pdf mr-1"></i>輸出 PDF
               </button>
             </div>
           </div>
@@ -557,9 +557,12 @@ export function mountCoopWordSearchView(container, {
           size,
           grid,
           preset: WORDSEARCH_PRESETS[room.presetKey] || WORDSEARCH_PRESETS.medium,
-          placed: words.map((w) => ({ ...w, cells: getWordCells(w) }))
+          placed: words.map((w) => {
+            const cells = getWordCells(w);
+            return { ...w, start: cells[0], end: cells[cells.length - 1], cells };
+          })
         };
-        printWordSearchA4(fakePuzzle, { clueMode, libraryName: `${groupName} 合作字海`, userId: uid });
+        openWordSearchPdfModal(fakePuzzle, { clueMode, libraryName: `${groupName} 合作字海`, userId: uid });
       };
     }
 
