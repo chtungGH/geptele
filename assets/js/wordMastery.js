@@ -238,12 +238,30 @@ export function normalizeWordMasteryConfig(raw) {
     if (rawCredited[k]) cleanCredited[k] = true;
   });
 
+  const cleanCustomWords = {};
+  if (raw?.customWords && typeof raw.customWords === "object") {
+    Object.entries(raw.customWords).forEach(([k, v]) => {
+      if (!v || typeof v !== "object") return;
+      const idKey = String(v._idKey || k || "").trim();
+      const word = String(v.word || "").trim();
+      if (!idKey || !word) return;
+      cleanCustomWords[idKey] = {
+        _idKey: idKey,
+        word,
+        zh: String(v.zh || "").trim(),
+        pos: String(v.pos || "").trim(),
+        isExternal: true
+      };
+    });
+  }
+
   return {
     version: 2,
     systemThreshold,
     selectedQuizLibraryId,
     activeBatchId: activeBatch.id,
     batches,
+    customWords: cleanCustomWords,
     threshold: systemThreshold,
     batchEnabled: selectedQuizLibraryId !== SYSTEM_LIBRARY_ID,
     batchSize: activeBatch.fillSize,
@@ -901,10 +919,45 @@ function shuffleArrayInPlace(arr) {
  * - autoRefill === false（僅手動加入）：只清理無效 key，絕不自動塞入單字（最適合學校段考範圍）
  * - autoRefill === true（自動填滿）：移出本庫已納入熟練庫 (999) 者，不足 fillSize 時從大水庫隨機補滿
  */
+export function getCombinedWordBank(geptBank = [], config = null) {
+  const cfg = config ? normalizeWordMasteryConfig(config) : normalizeWordMasteryConfig(window.UserStore?.getState?.()?.wordMasteryConfig);
+  const customMap = cfg.customWords || {};
+  const customList = Object.values(customMap);
+  if (customList.length === 0) return geptBank;
+  const seen = new Set((geptBank || []).map((it) => it._idKey));
+  const merged = [...(geptBank || [])];
+  customList.forEach((cw) => {
+    if (cw && cw._idKey && !seen.has(cw._idKey)) {
+      seen.add(cw._idKey);
+      merged.push(cw);
+    }
+  });
+  return merged;
+}
+
+export function upsertCustomWordsToConfig(config = createDefaultWordMasteryConfig(), items = []) {
+  const cfg = normalizeWordMasteryConfig(config);
+  const nextCustom = { ...(cfg.customWords || {}) };
+  (items || []).forEach((it) => {
+    if (!it || !it.isExternal || !it._idKey || !it.word) return;
+    nextCustom[it._idKey] = {
+      _idKey: String(it._idKey).trim(),
+      word: String(it.word).trim(),
+      zh: String(it.zh || "").trim(),
+      pos: String(it.pos || "").trim(),
+      isExternal: true
+    };
+  });
+  return { ...cfg, customWords: nextCustom };
+}
+
 export function reconcileCustomLibraries(wordList = [], masteryByLibrary = {}, config = createDefaultWordMasteryConfig()) {
   const cfg = normalizeWordMasteryConfig(config);
   if (!Array.isArray(wordList) || wordList.length === 0) return cfg;
-  const byId = new Set(wordList.map((it) => it._idKey));
+  const byId = new Set([
+    ...wordList.map((it) => it._idKey),
+    ...Object.keys(cfg.customWords || {})
+  ]);
 
   const nextBatches = cfg.batches.map((batch) => {
     if (!batch.autoRefill) {
@@ -1252,8 +1305,9 @@ export function buildQuizPool(wordList = [], masteryOrByLib = {}, config = creat
 
   let baseList = wordList;
   if (!libMeta.isSystem) {
+    const combined = getCombinedWordBank(wordList, cfg);
     const idSet = new Set(libMeta.ids || []);
-    baseList = wordList.filter((it) => idSet.has(it._idKey));
+    baseList = combined.filter((it) => idSet.has(it._idKey));
   }
 
   const filtered = excludeMastered

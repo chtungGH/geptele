@@ -367,13 +367,17 @@ export default {
         activeQuizPool = wrongWords;
       } else {
         MASTERY_CONFIG = reconcileCustomLibraries(WORD_DATABASE, MASTERY_BY_LIB, MASTERY_CONFIG);
-        activeQuizPool = buildQuizPool(WORD_DATABASE, MASTERY_BY_LIB, MASTERY_CONFIG, { libraryId: ACTIVE_LIB_ID, excludeMastered: true });
+        const rawPool = buildQuizPool(WORD_DATABASE, MASTERY_BY_LIB, MASTERY_CONFIG, { libraryId: ACTIVE_LIB_ID, excludeMastered: true });
+        const extCount = rawPool.filter((it) => it.isExternal).length;
+        activeQuizPool = rawPool.filter((it) => !it.isExternal);
         if (activeQuizPool.length === 0) {
           const libMeta = getCurrentLibMeta();
           window.showToast?.(
-            !libMeta.isSystem && (libMeta.ids || []).length === 0
-              ? `自訂題庫「${libMeta.name}」目前還沒有單字，請先至個人資料加入單字！`
-              : `「${libMeta.name}」內單字皆已納入熟練庫！`,
+            extCount > 0
+              ? `「${libMeta.name}」目前皆為非 GEPT 擴充單字（無克漏字例句），請改用「單字學習／單字測驗／單字遊戲」練習！`
+              : !libMeta.isSystem && (libMeta.ids || []).length === 0
+                ? `自訂題庫「${libMeta.name}」目前還沒有單字，請先至個人資料加入單字！`
+                : `「${libMeta.name}」內單字皆已納入熟練庫！`,
             "warn"
           );
           return;

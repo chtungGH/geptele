@@ -10,6 +10,11 @@ import {
   getFirebaseDb
 } from "../../assets/js/firebaseConfig.js?v=20261212a";
 import { getWordZh } from "../../assets/js/wordMastery.js?v=20261212a";
+import {
+  loadExternalDict,
+  lookupExternalWordSync,
+  makeExternalIdKey
+} from "../../assets/js/externalDict.js?v=20261217a";
 import { normalizeCardImg } from "../../assets/js/groupTrade.js?v=20261212c";
 import {
   BOGGLE_SIZES,
@@ -34,6 +39,34 @@ import {
 } from "../../assets/js/groupBoggleStore.js?v=20261212c";
 
 const DEFAULT_AVATAR = "./assets/img/oxford/mascot-corgi.jpg";
+
+const COOP_PLAYER_COLORS = [
+  { card: "bg-emerald-50 hover:bg-emerald-100 border-emerald-400 text-emerald-950", badge: "bg-emerald-50 border-emerald-300", dot: "bg-emerald-500" },
+  { card: "bg-sky-50 hover:bg-sky-100 border-sky-400 text-sky-950", badge: "bg-sky-50 border-sky-300", dot: "bg-sky-500" },
+  { card: "bg-amber-50 hover:bg-amber-100 border-amber-400 text-amber-950", badge: "bg-amber-50 border-amber-300", dot: "bg-amber-500" },
+  { card: "bg-violet-50 hover:bg-violet-100 border-violet-400 text-violet-950", badge: "bg-violet-50 border-violet-300", dot: "bg-violet-500" },
+  { card: "bg-rose-50 hover:bg-rose-100 border-rose-400 text-rose-950", badge: "bg-rose-50 border-rose-300", dot: "bg-rose-500" },
+  { card: "bg-teal-50 hover:bg-teal-100 border-teal-400 text-teal-950", badge: "bg-teal-50 border-teal-300", dot: "bg-teal-500" },
+  { card: "bg-indigo-50 hover:bg-indigo-100 border-indigo-400 text-indigo-950", badge: "bg-indigo-50 border-indigo-300", dot: "bg-indigo-500" },
+  { card: "bg-orange-50 hover:bg-orange-100 border-orange-400 text-orange-950", badge: "bg-orange-50 border-orange-300", dot: "bg-orange-500" }
+];
+
+function buildPlayerColorMap(onlineList = [], foundList = [], myUid = "") {
+  const uids = new Set();
+  if (myUid) uids.add(myUid);
+  onlineList.forEach((u) => { if (u?.uid) uids.add(u.uid); });
+  foundList.forEach((f) => { if (f?.uid) uids.add(f.uid); });
+  const sorted = [...uids].sort((a, b) => {
+    if (a === myUid) return -1;
+    if (b === myUid) return 1;
+    return String(a).localeCompare(String(b));
+  });
+  const map = new Map();
+  sorted.forEach((uid, idx) => {
+    map.set(uid, COOP_PLAYER_COLORS[idx % COOP_PLAYER_COLORS.length]);
+  });
+  return map;
+}
 
 let cachedBankRef = null;
 let cachedDict = null;
@@ -614,7 +647,11 @@ export function mountCoopBoggleView(slotEl, {
         ? formatClock(Math.max(0, Math.ceil((Number(room.endAt) - now) / 1000)))
         : formatClock(Math.max(0, Math.floor((now - Number(room.createdAt || now)) / 1000)));
 
-    // 遊玩中：已找到單字高密度緊湊分組（只留單字、我找的淡綠／隊友找的淡藍，懸停看中文與找到者，點擊開詳解）
+    // 依所有在線／有貢獻組員分配不同專屬顏色
+    const playerColorMap = buildPlayerColorMap(onlineList, foundList, myUid);
+    const getPlayerColor = (uid) => playerColorMap.get(uid) || COOP_PLAYER_COLORS[0];
+
+    // 遊玩中：已找到單字高密度緊湊分組（不同玩家不同顏色、點擊皆可看中文意思、GEPT 單字顯示特別詳解）
     let foundGroupsHtml = "";
     if (!isFinished && foundList.length > 0) {
       const fMap = new Map();
@@ -638,31 +675,28 @@ export function mountCoopBoggleView(slotEl, {
               ${list.map((f) => {
                 const up = String(f.word || "").toUpperCase();
                 const entry = displayBoard.entries.get(up) || { display: up.toLowerCase(), item: null, baseWord: "" };
-                const zh = entry.item ? getWordZh(entry.item) : "";
+                const isGept = Boolean(entry.item);
+                const extItem = !isGept ? lookupExternalWordSync(up) : null;
+                const zh = isGept ? getWordZh(entry.item) : (extItem?.zh || "");
                 const isMine = f.uid === myUid;
                 const finderLbl = isMine ? "我" : (f.name || "隊友");
-                const tipText = zh
-                  ? `${zh} · 由 ${finderLbl} 找到 · 點擊看詳解`
-                  : `由 ${finderLbl} 找到 (+${f.score}分)`;
-                const colorCls = isMine
-                  ? "bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-indigoInk"
-                  : "bg-sky-50 hover:bg-sky-100 border-sky-300 text-indigoInk";
-                if (entry.item) {
-                  return `
-                    <button
-                      type="button"
-                      data-word-detail-id="${escapeHtml(entry.item._idKey)}"
-                      data-word-detail-word="${escapeHtml(entry.baseWord || entry.display)}"
-                      data-cbg-tip="${escapeHtml(tipText)}"
-                      class="cbg-tip-target px-2.5 py-1 rounded-lg border font-black text-xs sm:text-sm hover:border-indigoInk hover:text-cinnabar shadow-xs transition cursor-pointer ${colorCls}"
-                    >${escapeHtml(entry.display)}</button>
-                  `;
-                }
+                const pColor = getPlayerColor(f.uid);
+                const detailId = isGept ? entry.item._idKey : (extItem?._idKey || makeExternalIdKey(entry.display));
+                const detailWord = entry.baseWord || entry.display;
+                const tipText = isGept
+                  ? `${zh ? `${zh} · ` : ""}由 ${finderLbl} 找到 · ⭐GEPT 重點字（點擊看特別詳解）`
+                  : `${zh ? `${zh} · ` : ""}由 ${finderLbl} 找到 (+${f.score}分) · 點擊看中文`;
                 return `
-                  <span
+                  <button
+                    type="button"
+                    data-word-detail-id="${escapeHtml(detailId)}"
+                    data-word-detail-word="${escapeHtml(detailWord)}"
                     data-cbg-tip="${escapeHtml(tipText)}"
-                    class="cbg-tip-target px-2.5 py-1 rounded-lg border font-black text-xs sm:text-sm shadow-xs select-none ${colorCls}"
-                  >${escapeHtml(entry.display)}</span>
+                    class="cbg-tip-target inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-black text-xs sm:text-sm hover:border-indigoInk shadow-xs transition cursor-pointer ${pColor.card}"
+                  >
+                    ${isGept ? `<span class="text-[10px] leading-none" title="GEPT 初級重點字">⭐</span>` : ""}
+                    <span>${escapeHtml(entry.display)}</span>
+                  </button>
                 `;
               }).join("")}
             </div>
@@ -704,26 +738,30 @@ export function mountCoopBoggleView(slotEl, {
                   const isFound = Boolean(foundRec);
                   const isPicked = reviewActiveWord === up;
                   const entry = displayBoard.entries.get(up) || { display: up.toLowerCase(), item: null, baseWord: "" };
-                  const zh = entry.item ? getWordZh(entry.item) : "";
+                  const isGept = Boolean(entry.item);
+                  const extItem = !isGept ? lookupExternalWordSync(up) : null;
+                  const zh = isGept ? getWordZh(entry.item) : (extItem?.zh || "");
                   const whoTxt = isFound ? `由 ${foundRec.uid === myUid ? "我" : foundRec.name} 找到` : "未找到";
-                  const tipText = zh ? `${zh} · ${whoTxt}` : `${whoTxt} · 點擊亮出路徑`;
+                  const pColor = isFound ? getPlayerColor(foundRec.uid) : null;
+                  const detailId = isGept ? entry.item._idKey : (extItem?._idKey || makeExternalIdKey(entry.display));
+                  const detailWord = entry.baseWord || entry.display;
+                  const tipText = `${zh ? `${zh} · ` : ""}${whoTxt}${isGept ? " · ⭐GEPT詳解" : ""}`;
                   return `
                     <div data-cbg-tip="${escapeHtml(tipText)}" class="cbg-tip-target inline-flex items-center gap-1 px-2 py-1 rounded-lg border transition ${
                       isPicked
                         ? "bg-amber-50 border-amber-400 ring-2 ring-amber-300/60"
-                        : isFound
-                          ? (foundRec.uid === myUid ? "bg-emerald-50 border-emerald-300" : "bg-sky-50 border-sky-300")
+                        : isFound && pColor
+                          ? pColor.card
                           : "bg-white border-[#D8E0EB]"
                     }">
                       <button type="button" data-cbg-review="${escapeHtml(up)}" class="cbg-review-btn cursor-pointer inline-flex items-center gap-1">
                         ${isFound ? `<i class="fa-solid fa-check text-[9px] text-jade"></i>` : ""}
+                        ${isGept ? `<span class="text-[10px] leading-none">⭐</span>` : ""}
                         <span class="font-black text-xs sm:text-sm text-indigoInk hover:text-cinnabar">${escapeHtml(entry.display)}</span>
                       </button>
-                      ${entry.item ? `
-                        <button type="button" data-word-detail-id="${escapeHtml(entry.item._idKey)}" data-word-detail-word="${escapeHtml(entry.baseWord || entry.display)}" title="查看詳解" class="w-4 h-4 rounded bg-indigo-50 hover:bg-indigoInk text-indigoInk hover:text-white flex items-center justify-center text-[9px] shrink-0 cursor-pointer transition">
-                          <i class="fa-solid fa-book-open"></i>
-                        </button>
-                      ` : ""}
+                      <button type="button" data-word-detail-id="${escapeHtml(detailId)}" data-word-detail-word="${escapeHtml(detailWord)}" title="${isGept ? "查看 GEPT 特別詳解" : "查看中英對照"}" class="w-4 h-4 rounded bg-white/80 hover:bg-indigoInk text-indigoInk hover:text-white flex items-center justify-center text-[9px] shrink-0 cursor-pointer transition border border-black/10">
+                        <i class="fa-solid fa-book-open"></i>
+                      </button>
                     </div>
                   `;
                 }).join("")}
@@ -778,8 +816,10 @@ export function mountCoopBoggleView(slotEl, {
             <span class="font-black text-jade shrink-0"><i class="fa-solid fa-circle text-[7px] mr-1"></i>在線合作中（${Math.max(1, onlineList.length)} 人）：</span>
             ${onlineList.length === 0 ? `<span class="text-mutedText font-bold">我（等待隊友加入）</span>` : onlineList.map((u) => {
               const c = contribMap.get(u.uid);
+              const pColor = getPlayerColor(u.uid);
               return `
-                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white border border-[#CFD9E7] font-bold text-indigoInk">
+                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-bold text-indigoInk ${pColor.badge}">
+                  <span class="w-2 h-2 rounded-full shrink-0 ${pColor.dot}"></span>
                   <img src="${escapeHtml(normalizeCardImg(u.avatarUrl) || DEFAULT_AVATAR)}" onerror="this.src='${DEFAULT_AVATAR}'" class="w-4 h-4 rounded-full object-cover" />
                   <span>${escapeHtml(u.uid === myUid ? `${u.name}（我）` : u.name)}</span>
                   ${c ? `<span class="text-[10px] font-mono font-black text-jade">${c.count}字</span>` : ""}
@@ -903,10 +943,13 @@ export function mountCoopBoggleView(slotEl, {
               <div class="p-4 rounded-2xl bg-paper border border-[#D8E0EB] space-y-2.5">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-black text-indigoInk pb-2 border-b border-[#E9EFF6]">
                   <span><i class="fa-solid fa-list-check text-jade mr-1"></i>全組已找到（${totalFoundCount}）</span>
-                  <div class="flex items-center gap-2 text-[11px] font-bold text-mutedText">
-                    <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded bg-emerald-200 border border-emerald-400"></span>我找到</span>
-                    <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded bg-sky-200 border border-sky-400"></span>隊友找到</span>
-                    <span class="hidden sm:inline">· 移過看中文與找到者</span>
+                  <div class="flex flex-wrap items-center gap-2 text-[11px] font-bold text-mutedText">
+                    ${[...contribMap.entries()].slice(0, 6).map(([cUid, cInfo]) => {
+                      const pColor = getPlayerColor(cUid);
+                      const label = cUid === myUid ? "我" : (cInfo.name || "隊友");
+                      return `<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full ${pColor.dot}"></span>${escapeHtml(label)}</span>`;
+                    }).join("")}
+                    <span>· ⭐GEPT特別詳解 · 點字看中文</span>
                   </div>
                 </div>
                 ${foundList.length === 0 ? `
@@ -1118,7 +1161,8 @@ export function mountCoopBoggleView(slotEl, {
   render();
 
   (async () => {
-    dict = await getDict(fullBank);
+    const [loadedDict] = await Promise.all([getDict(fullBank), loadExternalDict()]);
+    dict = loadedDict;
     if (unmounted) return;
 
     unsubRoom = subscribeCoopBoggleRoom(

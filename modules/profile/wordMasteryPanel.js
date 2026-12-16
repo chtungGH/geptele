@@ -9,6 +9,13 @@ import { escapeHtml, renderSpeakBtnHtml } from "../../assets/js/firebaseConfig.j
 import { renderWordDetailBtnHtml } from "../../assets/js/wordDetailModal.js?v=20261212a";
 import { printWordListA4 } from "../../assets/js/printSheet.js?v=20261212a";
 import {
+  loadExternalDict,
+  searchExternalWordsSync,
+  lookupExternalWordAsync,
+  makeExternalIdKey,
+  isExternalIdKey
+} from "../../assets/js/externalDict.js?v=20261217a";
+import {
   SYSTEM_LIBRARY_ID,
   SYSTEM_LIBRARY_NAME,
   MAX_BATCH_GROUPS,
@@ -29,6 +36,8 @@ import {
   addWordToActiveBatch,
   addWordsBulkToActiveBatch,
   parseBulkWordText,
+  getCombinedWordBank,
+  upsertCustomWordsToConfig,
   removeWordFromBatch,
   saveMasteryConfig,
   setWordExcluded,
@@ -62,7 +71,8 @@ const panelUI = {
   customAddSearch: "",
   bulkOpen: false,
   bulkText: "",
-  bulkReportHtml: ""
+  bulkReportHtml: "",
+  extDictReady: false
 };
 
 function getVisibleBank(words) {
@@ -79,7 +89,8 @@ export function renderWordMasterySection(container, state) {
   const cfg = state.wordMasteryConfig || createDefaultWordMasteryConfig();
   const byLib = state.wordMasteryByLibrary || { [SYSTEM_LIBRARY_ID]: state.wordMastery || {} };
   const words = getVisibleBank(panelUI.words);
-  const byId = new Map(words.map((w) => [w._idKey, w]));
+  const combinedForCustom = getCombinedWordBank(words, cfg);
+  const byId = new Map(combinedForCustom.map((w) => [w._idKey, w]));
 
   const sysMap = getLibraryMasteryMap(byLib, SYSTEM_LIBRARY_ID);
   const sysSummary = getMasterySummary(words, sysMap, cfg.systemThreshold);
@@ -140,9 +151,9 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
   const isDefault = isDefaultCustomBatch(cfg, activeBatch.id);
   const batchIdSet = new Set(activeBatch.ids || []);
 
-  // 搜尋單字以加入本自訂題庫
+  // 搜尋單字以加入本自訂題庫（GEPT 初級優先 + 49,976 字擴充英漢詞典）
   const addQ = panelUI.customAddSearch.trim().toLowerCase();
-  const addMatches = addQ
+  const geptMatches = addQ
     ? allWords
         .filter((w) => {
           const word = getWordText(w).toLowerCase();
@@ -151,6 +162,13 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
         })
         .slice(0, 12)
     : [];
+  const geptLowerSet = new Set(allWords.map((w) => getWordText(w).toLowerCase()));
+  const extMatches = addQ && geptMatches.length < 12
+    ? searchExternalWordsSync(addQ, geptLowerSet, 12 - geptMatches.length)
+    : [];
+  const addMatches = [...geptMatches, ...extMatches];
+  const hasExactAddMatch = addQ && addMatches.some((w) => getWordText(w).toLowerCase() === addQ);
+  const canManualCreate = Boolean(addQ && !hasExactAddMatch && /^[a-zA-Z][a-zA-Z\s\-']{0,30}$/.test(panelUI.customAddSearch.trim()));
 
   return `
     <div class="space-y-4">
@@ -260,22 +278,24 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
           </div>
 
           ${addQ ? `
-            <div class="p-3 rounded-xl bg-white border border-indigo-200 space-y-1.5 max-h-56 overflow-y-auto">
-              ${addMatches.length === 0 ? `<div class="text-xs text-mutedText text-center py-3">找不到符合「${escapeHtml(addQ)}」的單字</div>` : addMatches.map((w) => {
+            <div class="p-3 rounded-xl bg-white border border-indigo-200 space-y-1.5 max-h-64 overflow-y-auto">
+              ${addMatches.length === 0 && !canManualCreate ? `<div class="text-xs text-mutedText text-center py-3">找不到符合「${escapeHtml(addQ)}」的單字</div>` : addMatches.map((w) => {
                 const word = getWordText(w);
                 const zh = getWordZh(w);
                 const pos = getWordPos(w);
+                const isExt = Boolean(w.isExternal || isExternalIdKey(w._idKey));
                 const alreadyIn = batchIdSet.has(w._idKey);
                 return `
                   <div class="flex items-center justify-between gap-2 p-2 rounded-lg hover:bg-paperDark/50 border border-transparent hover:border-[#D8E0EB]">
                     <div class="min-w-0 flex-1">
                       <span class="font-black text-sm text-indigoInk">${escapeHtml(word)}</span>
+                      ${isExt ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black ml-1">擴充字</span>` : ""}
                       ${pos ? `<span class="text-[11px] font-mono text-mutedText ml-1">${escapeHtml(pos)}</span>` : ""}
                       <span class="text-xs text-mutedText ml-2">${escapeHtml(zh)}</span>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
                       ${renderSpeakBtnHtml(word, { size: "xs" })}
-                      <button type="button" data-add-word-id="${escapeHtml(w._idKey)}" ${alreadyIn ? "disabled" : ""} class="wm-add-word-btn px-2.5 py-1 rounded-lg text-xs font-black cursor-pointer ${
+                      <button type="button" data-add-word-id="${escapeHtml(w._idKey)}" data-add-word-text="${escapeHtml(word)}" data-add-word-zh="${escapeHtml(zh)}" data-add-word-pos="${escapeHtml(pos)}" data-add-word-ext="${isExt ? "1" : "0"}" ${alreadyIn ? "disabled" : ""} class="wm-add-word-btn px-2.5 py-1 rounded-lg text-xs font-black cursor-pointer ${
                         alreadyIn
                           ? "bg-stone-100 text-mutedText cursor-default"
                           : "bg-jade hover:bg-emerald-700 text-white"
@@ -286,6 +306,13 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
                   </div>
                 `;
               }).join("")}
+              ${canManualCreate ? `
+                <form id="wm-manual-add-form" class="mt-2 pt-2 border-t border-dashed border-amber-300 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-amber-50/60 p-2.5 rounded-lg">
+                  <span class="text-xs font-black text-indigoInk shrink-0">自行加入「${escapeHtml(panelUI.customAddSearch.trim())}」：</span>
+                  <input type="text" id="wm-manual-zh-input" required maxlength="60" placeholder="請輸入中文翻譯（例如：n. 範例；測試）" class="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 text-xs text-inkText focus:outline-none focus:border-indigoInk" />
+                  <button type="submit" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shrink-0 cursor-pointer">+ 手動加入</button>
+                </form>
+              ` : ""}
             </div>
           ` : ""}
 
@@ -629,6 +656,16 @@ export function bindWordMasterySection(container, state, ctx) {
     };
   }
 
+  // 預載擴充英漢詞典（按需載入，不阻塞初次渲染）
+  if (!panelUI.extDictReady) {
+    loadExternalDict().then(() => {
+      if (!panelUI.extDictReady) {
+        panelUI.extDictReady = true;
+        if (panelUI.customAddSearch.trim()) rerender();
+      }
+    });
+  }
+
   const addSearchInput = container.querySelector("#wm-custom-add-input");
   if (addSearchInput) {
     addSearchInput.oninput = (e) => {
@@ -643,8 +680,24 @@ export function bindWordMasterySection(container, state, ctx) {
   container.querySelectorAll(".wm-add-word-btn").forEach((btn) => {
     btn.onclick = async () => {
       const idKey = btn.getAttribute("data-add-word-id");
+      const wordText = btn.getAttribute("data-add-word-text") || "";
+      const wordZh = btn.getAttribute("data-add-word-zh") || "";
+      const wordPos = btn.getAttribute("data-add-word-pos") || "";
+      const isExt = btn.getAttribute("data-add-word-ext") === "1" || isExternalIdKey(idKey);
+
       const active = getActiveBatch(state.wordMasteryConfig);
-      const res = addWordToActiveBatch(getVisibleBank(panelUI.words), state.wordMasteryByLibrary, state.wordMasteryConfig, idKey, active.id);
+      let nextCfg = state.wordMasteryConfig;
+      if (isExt && wordText) {
+        nextCfg = upsertCustomWordsToConfig(nextCfg, [{
+          _idKey: idKey,
+          word: wordText,
+          zh: wordZh,
+          pos: wordPos,
+          isExternal: true
+        }]);
+      }
+      const bank = getCombinedWordBank(getVisibleBank(panelUI.words), nextCfg);
+      const res = addWordToActiveBatch(bank, state.wordMasteryByLibrary, nextCfg, idKey, active.id);
       if (!res.added) {
         if (res.reason === "BATCH_FULL") window.showToast?.(`本自訂題庫已達上限 ${MAX_ITEMS_PER_BATCH} 字`, "warn");
         return;
@@ -653,6 +706,35 @@ export function bindWordMasterySection(container, state, ctx) {
       await persistConfig(res.config);
     };
   });
+
+  const manualAddForm = container.querySelector("#wm-manual-add-form");
+  if (manualAddForm) {
+    manualAddForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const rawWord = panelUI.customAddSearch.trim();
+      const rawZh = (container.querySelector("#wm-manual-zh-input")?.value || "").trim();
+      if (!rawWord || !rawZh) return;
+      const extItem = {
+        _idKey: makeExternalIdKey(rawWord),
+        word: rawWord,
+        zh: rawZh,
+        pos: "",
+        isExternal: true
+      };
+      const active = getActiveBatch(state.wordMasteryConfig);
+      const nextCfg = upsertCustomWordsToConfig(state.wordMasteryConfig, [extItem]);
+      const bank = getCombinedWordBank(getVisibleBank(panelUI.words), nextCfg);
+      const res = addWordToActiveBatch(bank, state.wordMasteryByLibrary, nextCfg, extItem._idKey, active.id);
+      if (!res.added) {
+        if (res.reason === "BATCH_FULL") window.showToast?.(`本自訂題庫已達上限 ${MAX_ITEMS_PER_BATCH} 字`, "warn");
+        else if (res.reason === "ALREADY_IN_BATCH") window.showToast?.(`「${rawWord}」已在題庫中`, "info");
+        return;
+      }
+      window.SoundFX?.playCoin?.();
+      panelUI.customAddSearch = "";
+      await persistConfig(res.config);
+    };
+  }
 
   const toggleBulkBtn = container.querySelector("#wm-toggle-bulk-btn");
   if (toggleBulkBtn) {
@@ -672,28 +754,78 @@ export function bindWordMasterySection(container, state, ctx) {
     bulkImportBtn.onclick = async () => {
       const visibleWords = getVisibleBank(panelUI.words);
       const active = getActiveBatch(state.wordMasteryConfig);
-      const { matchedItems, unmatchedEntries } = parseBulkWordText(visibleWords, panelUI.bulkText);
+
+      // 預先解析可能附帶中文的行（例如 "ephemeral 朝生暮死的" 或 "ephemeral - 短暫的"）
+      const inlineZhMap = new Map();
+      const cleanedLines = [];
+      String(panelUI.bulkText || "").split(/\r?\n/).forEach((ln) => {
+        const t = ln.trim();
+        if (!t) return;
+        const m = t.match(/^([a-zA-Z][a-zA-Z\-']{1,30})[\s\-:：\t]+([^\x00-\x7F].*)$/);
+        if (m) {
+          inlineZhMap.set(m[1].toLowerCase(), m[2].trim());
+          cleanedLines.push(m[1]);
+        } else {
+          cleanedLines.push(t);
+        }
+      });
+
+      const { matchedItems, unmatchedEntries } = parseBulkWordText(visibleWords, cleanedLines.join("\n"));
+
+      // 對 GEPT 找不到的單字，從 49,976 字擴充英漢詞典或行內中文補齊
+      const extItems = [];
+      const stillUnmatched = [];
+      if (unmatchedEntries.length > 0) {
+        await loadExternalDict();
+        for (const entry of unmatchedEntries) {
+          const tok = entry.token;
+          const lower = tok.toLowerCase();
+          const dictHit = await lookupExternalWordAsync(lower);
+          const customZh = inlineZhMap.get(lower);
+          if (dictHit) {
+            extItems.push(customZh ? { ...dictHit, zh: customZh } : dictHit);
+          } else if (customZh) {
+            extItems.push({
+              _idKey: makeExternalIdKey(tok),
+              word: tok,
+              zh: customZh,
+              pos: "",
+              isExternal: true
+            });
+          } else {
+            stillUnmatched.push(entry);
+          }
+        }
+      }
+
+      let nextCfg = upsertCustomWordsToConfig(state.wordMasteryConfig, extItems);
+      const allMatched = [...matchedItems, ...extItems];
+      const bank = getCombinedWordBank(visibleWords, nextCfg);
       const res = addWordsBulkToActiveBatch(
-        visibleWords,
+        bank,
         state.wordMasteryByLibrary,
-        state.wordMasteryConfig,
-        matchedItems.map((x) => x._idKey),
+        nextCfg,
+        allMatched.map((x) => x._idKey),
         active.id
       );
 
+      const geptAdded = res.addedIds.filter((id) => !isExternalIdKey(id)).length;
+      const extAdded = res.addedIds.length - geptAdded;
+
       let report = `<div class="p-3 rounded-xl bg-white border border-indigo-200 text-xs space-y-1.5">`;
       report += `<div class="font-black text-jade">✓ 成功新增 ${res.addedCount} 字` +
+        (geptAdded > 0 && extAdded > 0 ? `（含 GEPT ${geptAdded} 字 ＋ 擴充對照 ${extAdded} 字）` : extAdded > 0 ? `（擴充對照 ${extAdded} 字）` : "") +
         (res.skippedDuplicateIds.length ? `｜已存在略過 ${res.skippedDuplicateIds.length} 字` : "") +
         (res.skippedFullIds.length ? `｜超過上限未加入 ${res.skippedFullIds.length} 字` : "") +
         `</div>`;
 
-      if (unmatchedEntries.length > 0) {
-        report += `<div class="text-cinnabar font-bold">查無完全相符單字（${unmatchedEntries.length} 筆）：</div>`;
+      if (stillUnmatched.length > 0) {
+        report += `<div class="text-cinnabar font-bold">詞典查無中文翻譯（${stillUnmatched.length} 筆，可直接在後方貼上中文或使用搜尋欄手動加入）：</div>`;
         report += `<div class="space-y-1">`;
-        unmatchedEntries.slice(0, 10).forEach((entry) => {
+        stillUnmatched.slice(0, 10).forEach((entry) => {
           const suggHtml = entry.suggestions.length > 0
             ? entry.suggestions.map((s) => `<button type="button" data-add-word-id="${escapeHtml(s._idKey)}" class="wm-add-word-btn px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigoInk font-mono font-bold border border-indigo-200 cursor-pointer">+ ${escapeHtml(getWordText(s))}</button>`).join(" ")
-            : `<span class="text-mutedText">（題庫無近似字）</span>`;
+            : `<span class="text-mutedText">（無近似字）</span>`;
           report += `<div class="flex flex-wrap items-center gap-1.5"><span class="font-mono font-bold text-rose-700">${escapeHtml(entry.token)}</span> → ${suggHtml}</div>`;
         });
         report += `</div>`;

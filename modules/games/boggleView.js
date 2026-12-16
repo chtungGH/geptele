@@ -17,6 +17,11 @@ import {
   getWordPos
 } from "../../assets/js/wordMastery.js?v=20261212a";
 import {
+  loadExternalDict,
+  lookupExternalWordSync,
+  makeExternalIdKey
+} from "../../assets/js/externalDict.js?v=20261217a";
+import {
   BOGGLE_SIZES,
   BOGGLE_TIME_MODES,
   buildBoggleDictionaryAsync,
@@ -34,7 +39,8 @@ let cachedDict = null;
 async function getOrBuildDict(wordBank) {
   if (cachedBankRef === wordBank && cachedDict) return cachedDict;
   cachedBankRef = wordBank;
-  cachedDict = await buildBoggleDictionaryAsync(wordBank);
+  const [built] = await Promise.all([buildBoggleDictionaryAsync(wordBank), loadExternalDict()]);
+  cachedDict = built;
   return cachedDict;
 }
 
@@ -558,8 +564,12 @@ export async function launchBoggleGame({
                   const isFound = foundSet.has(up);
                   const isPicked = reviewActiveWord === up;
                   const entry = board.entries.get(up) || { display: up.toLowerCase(), item: null, isGeptCore: false };
-                  const zh = entry.item ? getWordZh(entry.item) : "";
-                  const tipText = zh ? `${zh}（點右側書本看詳解）` : `點擊查看棋盤路徑`;
+                  const isGept = Boolean(entry.item);
+                  const extItem = !isGept ? lookupExternalWordSync(up) : null;
+                  const zh = isGept ? getWordZh(entry.item) : (extItem?.zh || "");
+                  const detailId = isGept ? entry.item._idKey : (extItem?._idKey || makeExternalIdKey(entry.display));
+                  const detailWord = entry.baseWord || entry.display;
+                  const tipText = zh ? `${zh}（點右側書本看${isGept ? "GEPT特別詳解" : "中英對照"}）` : `點擊查看棋盤路徑`;
                   return `
                     <div data-bg-tip="${escapeHtml(tipText)}" class="bg-tip-target inline-flex items-center gap-1 px-2 py-1 rounded-lg border transition ${
                       isPicked
@@ -570,13 +580,12 @@ export async function launchBoggleGame({
                     }">
                       <button type="button" data-review-word="${escapeHtml(up)}" class="bg-review-word-btn cursor-pointer inline-flex items-center gap-1">
                         ${isFound ? `<i class="fa-solid fa-check text-[9px] text-jade"></i>` : ""}
+                        ${isGept ? `<span class="text-[10px] leading-none">⭐</span>` : ""}
                         <span class="font-black text-xs sm:text-sm text-indigoInk hover:text-cinnabar">${escapeHtml(entry.display)}</span>
                       </button>
-                      ${entry.item ? `
-                        <button type="button" data-word-detail-id="${escapeHtml(entry.item._idKey)}" data-word-detail-word="${escapeHtml(entry.baseWord || entry.display)}" title="查看詳解" class="w-4 h-4 rounded bg-indigo-50 hover:bg-indigoInk text-indigoInk hover:text-white flex items-center justify-center text-[9px] shrink-0 cursor-pointer transition">
-                          <i class="fa-solid fa-book-open"></i>
-                        </button>
-                      ` : ""}
+                      <button type="button" data-word-detail-id="${escapeHtml(detailId)}" data-word-detail-word="${escapeHtml(detailWord)}" title="${isGept ? "查看 GEPT 特別詳解" : "查看中英對照"}" class="w-4 h-4 rounded bg-indigo-50 hover:bg-indigoInk text-indigoInk hover:text-white flex items-center justify-center text-[9px] shrink-0 cursor-pointer transition">
+                        <i class="fa-solid fa-book-open"></i>
+                      </button>
                     </div>
                   `;
                 }).join("")}
@@ -608,28 +617,23 @@ export async function launchBoggleGame({
             </div>
             <div class="flex flex-wrap gap-1.5 pt-0.5">
               ${list.map((fw) => {
-                const zh = fw.item ? getWordZh(fw.item) : "";
-                const hasDetail = Boolean(fw.item);
-                const tipText = zh
-                  ? `${zh} · 點擊看詳解`
-                  : `+${fw.score} 分`;
-                if (hasDetail) {
-                  return `
-                    <button
-                      type="button"
-                      data-word-detail-id="${escapeHtml(fw.item._idKey)}"
-                      data-word-detail-word="${escapeHtml(fw.baseWord || fw.display)}"
-                      data-bg-tip="${escapeHtml(tipText)}"
-                      title="${escapeHtml(zh || fw.display)}"
-                      class="bg-tip-target px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-50 border border-emerald-300 hover:border-indigoInk font-black text-xs sm:text-sm text-indigoInk hover:text-cinnabar shadow-xs transition cursor-pointer"
-                    >${escapeHtml(fw.display)}</button>
-                  `;
-                }
+                const isGept = Boolean(fw.item);
+                const extItem = !isGept ? lookupExternalWordSync(fw.upper) : null;
+                const zh = isGept ? getWordZh(fw.item) : (extItem?.zh || "");
+                const detailId = isGept ? fw.item._idKey : (extItem?._idKey || makeExternalIdKey(fw.display));
+                const detailWord = fw.baseWord || fw.display;
+                const tipText = isGept
+                  ? `${zh ? `${zh} · ` : ""}⭐GEPT 重點字（點擊看特別詳解）`
+                  : `${zh ? `${zh} · ` : ""}+${fw.score} 分 · 點擊看中英對照`;
                 return `
-                  <span
+                  <button
+                    type="button"
+                    data-word-detail-id="${escapeHtml(detailId)}"
+                    data-word-detail-word="${escapeHtml(detailWord)}"
                     data-bg-tip="${escapeHtml(tipText)}"
-                    class="bg-tip-target px-2.5 py-1 rounded-lg bg-white border border-emerald-200 font-black text-xs sm:text-sm text-indigoInk shadow-xs select-none"
-                  >${escapeHtml(fw.display)}</span>
+                    title="${escapeHtml(zh || fw.display)}"
+                    class="bg-tip-target inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-50 border ${isGept ? "border-amber-300" : "border-emerald-300"} hover:border-indigoInk font-black text-xs sm:text-sm text-indigoInk hover:text-cinnabar shadow-xs transition cursor-pointer"
+                  >${isGept ? `<span class="text-[10px] leading-none">⭐</span>` : ""}<span>${escapeHtml(fw.display)}</span></button>
                 `;
               }).join("")}
             </div>
