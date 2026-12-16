@@ -89,6 +89,7 @@ export function mountCoopCrosswordView(container, {
 
   let destroyed = false;
   let room = null;
+  let lastRoomSig = "";
   let connState = "online";
   let selectedPreset = "medium";
   let selectedWordId = null;
@@ -202,6 +203,120 @@ export function mountCoopCrosswordView(container, {
     }
   };
 
+  const buildRoomSig = (r) => {
+    if (!r) return "null";
+    const onlineSig = Object.values(r.online || {})
+      .map((u) => `${u?.uid || ""}:${u?.name || ""}:${u?.avatarUrl || ""}`)
+      .sort()
+      .join("|");
+    return JSON.stringify({
+      id: r.id || "",
+      status: r.status || "",
+      solved: r.solved || null,
+      rewardClaimedBy: r.rewardClaimedBy || null,
+      lastEvent: r.lastEvent || null,
+      onlineSig
+    });
+  };
+
+  const preserveScroll = (fn) => {
+    const hadContent = container.children.length > 0;
+    const prevX = window.scrollX || 0;
+    const prevY = window.scrollY || 0;
+    const listScrolls = hadContent
+      ? Array.from(container.querySelectorAll(".overflow-y-auto")).map((el) => el.scrollTop)
+      : [];
+    fn();
+    if (hadContent) {
+      const lists = container.querySelectorAll(".overflow-y-auto");
+      lists.forEach((el, i) => {
+        if (typeof listScrolls[i] === "number") el.scrollTop = listScrolls[i];
+      });
+      if (prevY > 0 || prevX > 0) {
+        try {
+          window.scrollTo({ left: prevX, top: prevY, behavior: "instant" });
+        } catch {
+          window.scrollTo(prevX, prevY);
+        }
+        requestAnimationFrame(() => {
+          if (destroyed) return;
+          if (Math.abs((window.scrollY || 0) - prevY) > 2) {
+            try {
+              window.scrollTo({ left: prevX, top: prevY, behavior: "instant" });
+            } catch {
+              window.scrollTo(prevX, prevY);
+            }
+          }
+        });
+      }
+    }
+  };
+
+  const updateDraftDOM = () => {
+    if (!room || room.status !== "playing" || selectedWordId === null) {
+      render();
+      return;
+    }
+    const { words, grid, solvedMap } = buildBoardMatrix(room);
+    const clue = words.find((w) => w.id === selectedWordId);
+    if (!clue || solvedMap[`c_${clue.id}`]) {
+      render();
+      return;
+    }
+    const clueCells = getClueCells(grid, clue);
+    const myDraft = drafts[clue.id] || {};
+    const slotBtns = container.querySelectorAll(".ccw-slot-btn");
+    if (slotBtns.length !== clueCells.length) {
+      render();
+      return;
+    }
+
+    clueCells.forEach(({ idx, r, c, cell }) => {
+      const locked = cell.lockedByGive || cell.lockedBySolve;
+      const val = locked ? cell.ch : (myDraft[idx] || "");
+      const isAct = idx === activeSlotIdx && !locked;
+
+      const slotBtn = container.querySelector(`.ccw-slot-btn[data-slot-idx="${idx}"]`);
+      if (slotBtn) {
+        slotBtn.textContent = val;
+        if (!locked) {
+          slotBtn.classList.remove("bg-rose-50", "border-cinnabar", "ring-2", "ring-cinnabar/30", "bg-white", "border-[#CFD9E7]", "hover:border-indigoInk");
+          if (isAct) {
+            slotBtn.classList.add("bg-rose-50", "border-cinnabar", "ring-2", "ring-cinnabar/30");
+          } else {
+            slotBtn.classList.add("bg-white", "border-[#CFD9E7]", "hover:border-indigoInk");
+          }
+        }
+      }
+
+      const cellBtn = container.querySelector(`.ccw-cell[data-r="${r}"][data-c="${c}"]`);
+      if (cellBtn) {
+        const charSpan = cellBtn.querySelector("span:last-child");
+        if (charSpan && !locked) {
+          // 若其他重疊草稿有字且目前這格沒有字，也保留顯示邏輯
+          let disp = val;
+          if (!disp) {
+            const altId = clue.dir === "H" ? cell.downId : cell.acrossId;
+            if (altId !== null && altId !== undefined && drafts[altId]) {
+              const altClue = words.find((w) => w.id === altId);
+              if (altClue) {
+                const altIdx = altClue.dir === "H" ? c - altClue.c : r - altClue.r;
+                if (drafts[altId][altIdx]) disp = drafts[altId][altIdx];
+              }
+            }
+          }
+          charSpan.textContent = disp;
+        }
+        cellBtn.classList.remove("ring-cinnabar", "bg-rose-50", "ring-amber-400");
+        if (isAct) {
+          cellBtn.classList.add("ring-2", "ring-cinnabar", "bg-rose-50");
+        } else {
+          cellBtn.classList.add("ring-2", "ring-amber-400");
+        }
+      }
+    });
+  };
+
   const handleLetterInput = (ch) => {
     if (!room || room.status !== "playing" || selectedWordId === null) return;
     const { words, grid, solvedMap } = buildBoardMatrix(room);
@@ -227,7 +342,7 @@ export function mountCoopCrosswordView(container, {
     }
     activeSlotIdx = nextIdx;
     window.SoundFX?.playTap?.();
-    render();
+    updateDraftDOM();
   };
 
   const handleBackspace = () => {
@@ -246,7 +361,7 @@ export function mountCoopCrosswordView(container, {
       delete myDraft[prev];
     }
     drafts[clue.id] = myDraft;
-    render();
+    updateDraftDOM();
   };
 
   const onKeyDown = (e) => {
@@ -305,7 +420,8 @@ export function mountCoopCrosswordView(container, {
     `;
 
     if (!room) {
-      container.innerHTML = `
+      preserveScroll(() => {
+        container.innerHTML = `
         <div class="space-y-4">
           <div class="academy-card p-5 space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -328,7 +444,8 @@ export function mountCoopCrosswordView(container, {
           </div>
         </div>
       `;
-      bindEvents();
+        bindEvents();
+      });
       return;
     }
 
@@ -408,7 +525,8 @@ export function mountCoopCrosswordView(container, {
       "ZXCVBNM".split("")
     ];
 
-    container.innerHTML = `
+    preserveScroll(() => {
+      container.innerHTML = `
       <div class="space-y-4">
         <!-- 頂部狀態列 -->
         <div class="academy-card p-4 sm:p-5 space-y-3">
@@ -623,7 +741,8 @@ export function mountCoopCrosswordView(container, {
       </div>
     `;
 
-    bindEvents();
+      bindEvents();
+    });
   };
 
   const bindEvents = () => {
@@ -738,7 +857,7 @@ export function mountCoopCrosswordView(container, {
         const idx = Number(btn.getAttribute("data-slot-idx"));
         if (!Number.isNaN(idx)) {
           activeSlotIdx = idx;
-          render();
+          updateDraftDOM();
         }
       };
     });
@@ -753,7 +872,7 @@ export function mountCoopCrosswordView(container, {
           const clue = words.find((w) => w.id === selectedWordId);
           if (clue) activeSlotIdx = findNextEditableIdx(getClueCells(grid, clue), 0);
         }
-        render();
+        updateDraftDOM();
       }
     });
 
@@ -766,6 +885,7 @@ export function mountCoopCrosswordView(container, {
     groupId,
     "crosswordRoom",
     (nextRoom) => {
+      const nextSig = buildRoomSig(nextRoom);
       const prevId = room?.id;
       room = nextRoom;
       if (room?.id && room.id !== prevId) {
@@ -780,9 +900,14 @@ export function mountCoopCrosswordView(container, {
           feedbackTone = "success";
         }
       }
+      if (nextSig === lastRoomSig && container.children.length > 0) {
+        return;
+      }
+      lastRoomSig = nextSig;
       render();
     },
     (state) => {
+      if (connState === state) return;
       connState = state;
       render();
     },

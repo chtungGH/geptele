@@ -76,6 +76,7 @@ export function mountCoopWordSearchView(container, {
 
   let destroyed = false;
   let room = null;
+  let lastRoomSig = "";
   let connState = "online";
   let selectedPreset = "medium";
   let clueMode = "en"; // 個人視角：en | zh
@@ -86,6 +87,46 @@ export function mountCoopWordSearchView(container, {
   let feedbackTone = "info";
   let lastNotifiedEventAt = 0;
   let isStarting = false;
+
+  const buildRoomSig = (r) => {
+    if (!r) return "null";
+    const onlineSig = Object.values(r.online || {})
+      .map((u) => `${u?.uid || ""}:${u?.name || ""}:${u?.avatarUrl || ""}`)
+      .sort()
+      .join("|");
+    return JSON.stringify({
+      id: r.id || "",
+      status: r.status || "",
+      found: r.found || null,
+      rewardClaimed: r.rewardClaimed || null,
+      lastEvent: r.lastEvent || null,
+      onlineSig
+    });
+  };
+
+  const preserveScroll = (fn) => {
+    const hadContent = container.children.length > 0;
+    const prevX = window.scrollX || 0;
+    const prevY = window.scrollY || 0;
+    fn();
+    if (hadContent && (prevY > 0 || prevX > 0)) {
+      try {
+        window.scrollTo({ left: prevX, top: prevY, behavior: "instant" });
+      } catch {
+        window.scrollTo(prevX, prevY);
+      }
+      requestAnimationFrame(() => {
+        if (destroyed) return;
+        if (Math.abs((window.scrollY || 0) - prevY) > 2) {
+          try {
+            window.scrollTo({ left: prevX, top: prevY, behavior: "instant" });
+          } catch {
+            window.scrollTo(prevX, prevY);
+          }
+        }
+      });
+    }
+  };
 
   const setFeedback = (msg, tone = "info") => {
     feedbackMsg = msg;
@@ -278,7 +319,8 @@ export function mountCoopWordSearchView(container, {
     `;
 
     if (!room) {
-      container.innerHTML = `
+      preserveScroll(() => {
+        container.innerHTML = `
         <div class="space-y-4">
           <div class="academy-card p-5 space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -301,7 +343,8 @@ export function mountCoopWordSearchView(container, {
           </div>
         </div>
       `;
-      bindEvents();
+        bindEvents();
+      });
       return;
     }
 
@@ -309,7 +352,8 @@ export function mountCoopWordSearchView(container, {
     const grid = reconstructGrid(room.gridFlat, size);
     const cellTextCls = size <= 9 ? "text-base sm:text-lg" : size <= 11 ? "text-sm sm:text-base" : "text-xs sm:text-sm";
 
-    container.innerHTML = `
+    preserveScroll(() => {
+      container.innerHTML = `
       <div class="space-y-4">
         <!-- 頂部狀態與控制列 -->
         <div class="academy-card p-4 sm:p-5 space-y-3">
@@ -482,6 +526,7 @@ export function mountCoopWordSearchView(container, {
 
     renderSvgOverlay();
     bindEvents();
+    });
   };
 
   const bindEvents = () => {
@@ -610,6 +655,7 @@ export function mountCoopWordSearchView(container, {
     groupId,
     "wordSearchRoom",
     (nextRoom) => {
+      const nextSig = buildRoomSig(nextRoom);
       const prevId = room?.id;
       room = nextRoom;
       if (room?.id && room.id !== prevId) {
@@ -624,11 +670,16 @@ export function mountCoopWordSearchView(container, {
           feedbackTone = "success";
         }
       }
-      render();
+      if (nextSig === lastRoomSig && container.children.length > 0) {
+        return;
+      }
+      lastRoomSig = nextSig;
+      if (!isDragging) render();
     },
     (state) => {
+      if (connState === state) return;
       connState = state;
-      render();
+      if (!isDragging) render();
     },
     db
   );

@@ -116,6 +116,57 @@ export function mountCoopBoggleView(slotEl, {
   let clockInterval = null;
   let unsubRoom = null;
   let leavePresence = null;
+  let lastRoomSig = "";
+
+  const buildRoomSig = (r) => {
+    if (!r) return "null";
+    const onlineSig = Object.values(r.online || {})
+      .map((u) => `${u?.uid || ""}:${u?.name || ""}:${u?.avatarUrl || ""}`)
+      .sort()
+      .join("|");
+    return JSON.stringify({
+      id: r.id || "",
+      status: r.status || "",
+      letters: r.letters || "",
+      endAt: r.endAt || 0,
+      found: r.found || null,
+      rewardClaimed: r.rewardClaimed || null,
+      lastEvent: r.lastEvent || null,
+      onlineSig
+    });
+  };
+
+  const preserveScroll = (fn) => {
+    const hadContent = slotEl.children.length > 0;
+    const prevX = window.scrollX || 0;
+    const prevY = window.scrollY || 0;
+    const listScrolls = hadContent
+      ? Array.from(slotEl.querySelectorAll(".overflow-y-auto")).map((el) => el.scrollTop)
+      : [];
+    fn();
+    if (hadContent) {
+      slotEl.querySelectorAll(".overflow-y-auto").forEach((el, i) => {
+        if (typeof listScrolls[i] === "number") el.scrollTop = listScrolls[i];
+      });
+      if (prevY > 0 || prevX > 0) {
+        try {
+          window.scrollTo({ left: prevX, top: prevY, behavior: "instant" });
+        } catch {
+          window.scrollTo(prevX, prevY);
+        }
+        requestAnimationFrame(() => {
+          if (unmounted) return;
+          if (Math.abs((window.scrollY || 0) - prevY) > 2) {
+            try {
+              window.scrollTo({ left: prevX, top: prevY, behavior: "instant" });
+            } catch {
+              window.scrollTo(prevX, prevY);
+            }
+          }
+        });
+      }
+    }
+  };
 
   const removeHoverTooltip = () => {
     document.getElementById("coop-bg-hover-tip")?.remove();
@@ -374,6 +425,7 @@ export function mountCoopBoggleView(slotEl, {
     selectedPath = [startCell];
     window.SoundFX?.playTap?.();
     updateInteractiveBoardDOM();
+    });
   };
 
   const handleKeydown = (e) => {
@@ -681,7 +733,8 @@ export function mountCoopBoggleView(slotEl, {
         }).join("");
     }
 
-    slotEl.innerHTML = `
+    preserveScroll(() => {
+      slotEl.innerHTML = `
       <div class="academy-card p-4 sm:p-5 space-y-4">
         <!-- 1. 頂部狀態與老師管理列 -->
         <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E9EFF6]">
@@ -1054,6 +1107,7 @@ export function mountCoopBoggleView(slotEl, {
     });
 
     updateInteractiveBoardDOM();
+    });
   };
 
   // 啟動初始化
@@ -1071,6 +1125,7 @@ export function mountCoopBoggleView(slotEl, {
       groupId,
       (nextRoom) => {
         if (unmounted) return;
+        const nextSig = buildRoomSig(nextRoom);
         // 偵測隊友剛挖出的新字，即時播報在狀態橫幅
         if (nextRoom?.lastEvent?.type === "word" && nextRoom.lastEvent.at > lastNotifiedEventAt) {
           lastNotifiedEventAt = nextRoom.lastEvent.at;
@@ -1082,6 +1137,10 @@ export function mountCoopBoggleView(slotEl, {
           }
         }
         room = nextRoom;
+        if (nextSig === lastRoomSig && slotEl.children.length > 0 && displayBoard) {
+          return;
+        }
+        lastRoomSig = nextSig;
         if (pointerActive) {
           pendingRenderAfterDrag = true;
         } else {
@@ -1089,7 +1148,7 @@ export function mountCoopBoggleView(slotEl, {
         }
       },
       (st) => {
-        if (unmounted) return;
+        if (unmounted || connState === st) return;
         connState = st;
         if (!pointerActive) render();
       },
