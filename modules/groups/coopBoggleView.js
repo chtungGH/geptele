@@ -458,7 +458,6 @@ export function mountCoopBoggleView(slotEl, {
     selectedPath = [startCell];
     window.SoundFX?.playTap?.();
     updateInteractiveBoardDOM();
-    });
   };
 
   const handleKeydown = (e) => {
