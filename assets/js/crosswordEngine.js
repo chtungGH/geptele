@@ -8,10 +8,10 @@ export const CROSSWORD_PRESETS = {
   easy: {
     key: "easy",
     size: 9,
-    minWords: 4,
-    targetWords: 6,
+    minWords: 7,
+    targetWords: 11,
     minLen: 3,
-    maxLen: 7,
+    maxLen: 8,
     givenRatio: 0.3,
     hintLimit: 3,
     points: 15,
@@ -20,10 +20,10 @@ export const CROSSWORD_PRESETS = {
   medium: {
     key: "medium",
     size: 11,
-    minWords: 5,
-    targetWords: 8,
+    minWords: 10,
+    targetWords: 16,
     minLen: 3,
-    maxLen: 8,
+    maxLen: 10,
     givenRatio: 0.22,
     hintLimit: 4,
     points: 25,
@@ -32,10 +32,10 @@ export const CROSSWORD_PRESETS = {
   hard: {
     key: "hard",
     size: 13,
-    minWords: 7,
-    targetWords: 11,
-    minLen: 4,
-    maxLen: 9,
+    minWords: 14,
+    targetWords: 22,
+    minLen: 3,
+    maxLen: 12,
     givenRatio: 0.16,
     hintLimit: 5,
     points: 40,
@@ -123,8 +123,8 @@ function attemptGenerate(pool, preset) {
   const candidates = shuffle(pool);
   if (candidates.length === 0) return null;
 
-  // 第一個字置中橫放（優先選 4~6 字母）
-  const firstCand = candidates.find((w) => w.upper.length >= 4 && w.upper.length <= Math.min(7, size - 2)) || candidates[0];
+  // 第一個字置中橫放（優先選 4~8 字母）
+  const firstCand = candidates.find((w) => w.upper.length >= 4 && w.upper.length <= Math.min(8, size - 2)) || candidates[0];
   const r0 = Math.floor(size / 2);
   const c0 = Math.max(0, Math.floor((size - firstCand.upper.length) / 2));
 
@@ -164,7 +164,7 @@ function attemptGenerate(pool, preset) {
 
   // 逐字尋找最佳交叉位置
   let totalIntersections = 0;
-  for (let pass = 0; pass < 2 && placed.length < preset.targetWords; pass++) {
+  for (let pass = 0; pass < 3 && placed.length < preset.targetWords; pass++) {
     for (const cand of candidates) {
       if (placed.length >= preset.targetWords) break;
       if (usedWords.has(cand.upper)) continue;
@@ -189,7 +189,7 @@ function attemptGenerate(pool, preset) {
               const res = canPlaceWord(grid, size, letters, sr, sc, dir);
               if (res && res.intersections >= 1) {
                 const centerDist = Math.abs(sr - size / 2) + Math.abs(sc - size / 2);
-                const moveScore = res.intersections * 30 - centerDist + Math.random() * 4;
+                const moveScore = res.intersections * 30 - centerDist * 0.5 + Math.random() * 4;
                 if (moveScore > bestScore) {
                   bestScore = moveScore;
                   bestMove = { r: sr, c: sc, dir, intersections: res.intersections };
@@ -224,7 +224,7 @@ export function generateCrosswordPuzzle(wordBank = [], presetKey = "easy") {
 
   let best = null;
   let bestRank = -1;
-  const attempts = 28;
+  const attempts = 40;
   for (let i = 0; i < attempts; i++) {
     const res = attemptGenerate(pool, preset);
     if (!res) continue;
