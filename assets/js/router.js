@@ -5,7 +5,7 @@ import { applyTheme, initThemeObserver } from "./themes.js?v=20261212a";
 import { ensureAccessReady, syncAuthHeaderButton } from "./accessGate.js?v=20261212a";
 import { initTopBarMuteButton } from "./soundFX.js?v=20261212a";
 import { initGlobalEnglishSpeech, stopEnglishSpeech } from "./firebaseConfig.js?v=20261212a";
-import { initGlobalWordDetailModal } from "./wordDetailModal.js?v=20261212a";
+import { initGlobalWordDetailModal } from "./wordDetailModal.js?v=20261217b";
 
 export const MODULES = [
   // 6 大主導覽分頁（依使用者指定順序：首頁 → 測驗大廳 → 單字遊戲 → 卡牌圖鑑 → 共學小組 → 個人資料）

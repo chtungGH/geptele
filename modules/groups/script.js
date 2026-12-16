@@ -75,9 +75,9 @@ import {
   acceptTradeOffer
 } from "../../assets/js/groupTrade.js?v=20261212c";
 import { exportGroupCsv, printGroupReportA4 } from "../../assets/js/groupReport.js?v=20261212c";
-import { mountCoopBoggleView } from "./coopBoggleView.js?v=20261212c";
-import { mountCoopWordSearchView } from "./coopWordSearchView.js?v=20261216b";
-import { mountCoopCrosswordView } from "./coopCrosswordView.js?v=20261212c";
+import { mountCoopBoggleView } from "./coopBoggleView.js?v=20261217b";
+import { mountCoopWordSearchView } from "./coopWordSearchView.js?v=20261217b";
+import { mountCoopCrosswordView } from "./coopCrosswordView.js?v=20261217b";
 
 const DEFAULT_AVATAR = "./assets/img/oxford/mascot-corgi.jpg";
 

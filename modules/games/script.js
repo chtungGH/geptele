@@ -30,7 +30,7 @@ import {
   filterCrosswordEligibleWords,
   generateCrosswordPuzzle
 } from "../../assets/js/crosswordEngine.js?v=20261212a";
-import { launchBoggleGame } from "./boggleView.js?v=20261212a";
+import { launchBoggleGame } from "./boggleView.js?v=20261217b";
 import { launchWordSearchGame } from "./wordSearchView.js?v=20261216b";
 import { launchWordMatchGame } from "./wordMatchView.js?v=20261212a";
 
