@@ -39,6 +39,7 @@ import {
   getCombinedWordBank,
   upsertCustomWordsToConfig,
   removeWordFromBatch,
+  removeWordsFromBatch,
   saveMasteryConfig,
   setWordExcluded,
   batchSetWordsExcluded,
@@ -72,7 +73,8 @@ const panelUI = {
   bulkOpen: false,
   bulkText: "",
   bulkReportHtml: "",
-  extDictReady: false
+  extDictReady: false,
+  selectedBatchWordIds: new Set()
 };
 
 function getVisibleBank(words) {
@@ -338,52 +340,83 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
           ` : ""}
         </div>
 
-        <!-- 本自訂題庫單字清單 -->
-        <div class="space-y-2 max-h-[380px] overflow-y-auto pr-1">
-          ${customWords.length === 0 ? `
-            <div class="py-10 text-center bg-white rounded-2xl border border-dashed border-[#CFD9E7] space-y-2">
-              <p class="text-sm font-bold text-indigoInk">「${escapeHtml(activeBatch.name)}」目前是空的</p>
-              <p class="text-xs text-mutedText">請用上方搜尋框或「批次貼上單字匯入」加入段考範圍單字，或勾選「自動從全系統題庫補滿」！</p>
-            </div>
-          ` : customWords.map((item) => {
-            const word = getWordText(item);
-            const zh = getWordZh(item);
-            const pos = getWordPos(item);
-            const st = Number(customMap[item._idKey] || 0);
-            const mastered = isInMasteredBank(st);
-            const ready = isReadyForMasteredBank(st, activeBatch.threshold);
-            const cnt = getCorrectCount(st);
-
-            let badge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-paperDark text-mutedText">累積 ${cnt}/${activeBatch.threshold}</span>`;
-            if (mastered) badge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-jade border border-emerald-300">已納入熟練庫</span>`;
-            else if (ready) badge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">已達標 ${cnt}/${activeBatch.threshold}</span>`;
-
-            return `
-              <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-[#D8E0EB]">
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="font-black text-sm text-indigoInk">${escapeHtml(word)}</span>
-                    ${pos ? `<span class="text-[10px] font-mono text-mutedText">${escapeHtml(pos)}</span>` : ""}
-                    ${badge}
-                  </div>
-                  <div class="text-xs text-mutedText truncate mt-0.5">${escapeHtml(zh)}</div>
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  ${renderSpeakBtnHtml(word, { size: "xs" })}
-                  ${renderWordDetailBtnHtml(item._idKey, { word, label: "詳解", size: "xs" })}
-                  <button type="button" data-custom-master-id="${escapeHtml(item._idKey)}" data-is-mastered="${mastered ? "1" : "0"}" class="wm-custom-master-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                    mastered ? "bg-emerald-50 text-jade border-emerald-300" : "bg-paperDark hover:bg-amber-50 text-indigoInk border-[#CFD9E7]"
-                  }">
-                    ${mastered ? "移回重考" : "設熟練"}
+        <!-- 本自訂題庫單字清單（多欄緊湊格狀 + Checkbox 批次操作） -->
+        ${customWords.length === 0 ? `
+          <div class="py-10 text-center bg-white rounded-2xl border border-dashed border-[#CFD9E7] space-y-2">
+            <p class="text-sm font-bold text-indigoInk">「${escapeHtml(activeBatch.name)}」目前是空的</p>
+            <p class="text-xs text-mutedText">請用上方搜尋框或「批次貼上單字匯入」加入段考範圍單字，或勾選「自動從全系統題庫補滿」！</p>
+          </div>
+        ` : (() => {
+          const validIdSet = new Set(customWords.map((w) => w._idKey));
+          const checkedCount = [...panelUI.selectedBatchWordIds].filter((id) => validIdSet.has(id)).length;
+          const allChecked = customWords.length > 0 && checkedCount === customWords.length;
+          return `
+            <div class="space-y-2.5">
+              <!-- 批次勾選與一次動作工具列 -->
+              <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-paper border border-[#D8E0EB]">
+                <label class="inline-flex items-center gap-2 text-xs font-black text-indigoInk cursor-pointer select-none">
+                  <input type="checkbox" id="wm-custom-select-all" ${allChecked ? "checked" : ""} class="w-4 h-4 accent-indigoInk rounded cursor-pointer" />
+                  <span>全選（已勾選 <span id="wm-custom-selected-count" class="font-mono text-cinnabar">${checkedCount}</span> / ${customWords.length} 字）</span>
+                </label>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button type="button" id="wm-custom-bulk-master" ${checkedCount === 0 ? "disabled" : ""} class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-emerald-50 hover:bg-emerald-100 text-jade border border-emerald-300 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                    <i class="fa-solid fa-check-double mr-1"></i>批次設熟練
                   </button>
-                  <button type="button" data-remove-batch-word="${escapeHtml(item._idKey)}" class="wm-remove-batch-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-rose-50 hover:bg-rose-100 text-cinnabar border border-rose-200 cursor-pointer" title="從本自訂題庫移出">
-                    <i class="fa-solid fa-xmark"></i>
+                  <button type="button" id="wm-custom-bulk-unmaster" ${checkedCount === 0 ? "disabled" : ""} class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-white hover:bg-paperDark text-indigoInk border border-[#CFD9E7] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                    <i class="fa-solid fa-rotate-left mr-1"></i>批次移回重考
+                  </button>
+                  <button type="button" id="wm-custom-bulk-remove" ${checkedCount === 0 ? "disabled" : ""} class="px-3 py-1.5 rounded-lg text-[11px] font-black bg-cinnabar hover:bg-cinnabarHover text-white shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                    <i class="fa-solid fa-trash-can mr-1"></i>移出已勾選 (${checkedCount})
                   </button>
                 </div>
               </div>
-            `;
-          }).join("")}
-        </div>
+
+              <!-- 多欄緊湊單字格 -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[380px] overflow-y-auto pr-1">
+                ${customWords.map((item) => {
+                  const word = getWordText(item);
+                  const zh = getWordZh(item);
+                  const pos = getWordPos(item);
+                  const st = Number(customMap[item._idKey] || 0);
+                  const mastered = isInMasteredBank(st);
+                  const ready = isReadyForMasteredBank(st, activeBatch.threshold);
+                  const cnt = getCorrectCount(st);
+                  const isChecked = panelUI.selectedBatchWordIds.has(item._idKey);
+                  const isExt = Boolean(item.isExternal || isExternalIdKey(item._idKey));
+
+                  let badge = `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-paperDark text-mutedText">${cnt}/${activeBatch.threshold}</span>`;
+                  if (mastered) badge = `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-jade border border-emerald-300">熟練</span>`;
+                  else if (ready) badge = `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">達標</span>`;
+
+                  return `
+                    <div class="wm-batch-word-card flex items-start gap-2 p-2.5 rounded-xl border transition cursor-pointer ${
+                      isChecked
+                        ? "bg-rose-50/50 border-cinnabar ring-1 ring-cinnabar/30"
+                        : "bg-white border-[#D8E0EB] hover:border-indigoInk/50"
+                    }" data-card-word-id="${escapeHtml(item._idKey)}">
+                      <input type="checkbox" data-batch-chk-id="${escapeHtml(item._idKey)}" ${isChecked ? "checked" : ""} class="wm-batch-word-chk mt-1 w-4 h-4 accent-cinnabar rounded shrink-0 cursor-pointer" />
+                      <div class="min-w-0 flex-1 space-y-0.5">
+                        <div class="flex items-center justify-between gap-1">
+                          <div class="flex items-center gap-1 min-w-0 flex-wrap">
+                            <span class="font-black text-sm text-indigoInk truncate">${escapeHtml(word)}</span>
+                            ${isExt ? `<span class="px-1 py-0.2 rounded bg-amber-100 text-amber-900 text-[9px] font-black">擴充</span>` : ""}
+                            ${pos ? `<span class="text-[10px] font-mono text-mutedText">${escapeHtml(pos)}</span>` : ""}
+                            ${badge}
+                          </div>
+                          <div class="flex items-center gap-1 shrink-0" onclick="event.stopPropagation()">
+                            ${renderSpeakBtnHtml(word, { size: "xs" })}
+                            ${renderWordDetailBtnHtml(item._idKey, { word, label: "", size: "xs" })}
+                          </div>
+                        </div>
+                        <div class="text-xs text-mutedText truncate">${escapeHtml(zh)}</div>
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+          `;
+        })()}
       </div>
     </div>
   `;
@@ -576,6 +609,7 @@ export function bindWordMasterySection(container, state, ctx) {
       const batchId = btn.getAttribute("data-select-batch");
       if (!batchId) return;
       panelUI.bulkReportHtml = "";
+      panelUI.selectedBatchWordIds.clear();
       window.SoundFX?.playTap?.();
       await persistConfig({ ...state.wordMasteryConfig, activeBatchId: batchId });
     };
@@ -843,33 +877,137 @@ export function bindWordMasterySection(container, state, ctx) {
     };
   }
 
-  container.querySelectorAll(".wm-remove-batch-btn").forEach((btn) => {
-    btn.onclick = async () => {
-      const idKey = btn.getAttribute("data-remove-batch-word");
-      const active = getActiveBatch(state.wordMasteryConfig);
-      const next = removeWordFromBatch(state.wordMasteryConfig, idKey, active.id);
-      await persistConfig(next);
+  // 多欄自訂題庫 Checkbox 勾選與批次動作
+  const refreshBulkToolbarUI = () => {
+    const active = getActiveBatch(state.wordMasteryConfig);
+    const activeSet = new Set(active.ids || []);
+    const validSelected = [...panelUI.selectedBatchWordIds].filter((id) => activeSet.has(id));
+    const count = validSelected.length;
+    const total = active.ids?.length || 0;
+
+    const countEl = container.querySelector("#wm-custom-selected-count");
+    if (countEl) countEl.textContent = String(count);
+
+    const selAllEl = container.querySelector("#wm-custom-select-all");
+    if (selAllEl) selAllEl.checked = total > 0 && count === total;
+
+    const rmBtn = container.querySelector("#wm-custom-bulk-remove");
+    if (rmBtn) {
+      rmBtn.disabled = count === 0;
+      rmBtn.innerHTML = `<i class="fa-solid fa-trash-can mr-1"></i>移出已勾選 (${count})`;
+    }
+    const mBtn = container.querySelector("#wm-custom-bulk-master");
+    if (mBtn) mBtn.disabled = count === 0;
+    const uBtn = container.querySelector("#wm-custom-bulk-unmaster");
+    if (uBtn) uBtn.disabled = count === 0;
+  };
+
+  container.querySelectorAll(".wm-batch-word-chk").forEach((chk) => {
+    chk.onchange = () => {
+      const idKey = chk.getAttribute("data-batch-chk-id");
+      if (!idKey) return;
+      if (chk.checked) panelUI.selectedBatchWordIds.add(idKey);
+      else panelUI.selectedBatchWordIds.delete(idKey);
+      const card = chk.closest(".wm-batch-word-card");
+      if (card) {
+        card.classList.toggle("bg-rose-50/50", chk.checked);
+        card.classList.toggle("border-cinnabar", chk.checked);
+        card.classList.toggle("ring-1", chk.checked);
+        card.classList.toggle("ring-cinnabar/30", chk.checked);
+        card.classList.toggle("bg-white", !chk.checked);
+        card.classList.toggle("border-[#D8E0EB]", !chk.checked);
+      }
+      refreshBulkToolbarUI();
     };
   });
 
-  container.querySelectorAll(".wm-custom-master-btn").forEach((btn) => {
-    btn.onclick = async () => {
-      const idKey = btn.getAttribute("data-custom-master-id");
-      const wasMastered = btn.getAttribute("data-is-mastered") === "1";
-      const active = getActiveBatch(state.wordMasteryConfig);
-      await setWordExcluded(state.licenseKey, ctx.db, idKey, !wasMastered, state.wordMasteryByLibrary, active.id);
-      if (!wasMastered) {
-        await removeWordsFromAllWrongPools(state.licenseKey, ctx.db, idKey);
-      }
-      await persistConfig(state.wordMasteryConfig, active.autoRefill);
+  container.querySelectorAll(".wm-batch-word-card").forEach((card) => {
+    card.onclick = (e) => {
+      if (e.target.closest?.("input, button, a")) return;
+      const chk = card.querySelector(".wm-batch-word-chk");
+      if (!chk) return;
+      chk.checked = !chk.checked;
+      chk.dispatchEvent(new Event("change"));
     };
   });
+
+  const selectAllChk = container.querySelector("#wm-custom-select-all");
+  if (selectAllChk) {
+    selectAllChk.onchange = () => {
+      const active = getActiveBatch(state.wordMasteryConfig);
+      const checked = selectAllChk.checked;
+      if (checked) {
+        (active.ids || []).forEach((id) => panelUI.selectedBatchWordIds.add(id));
+      } else {
+        panelUI.selectedBatchWordIds.clear();
+      }
+      container.querySelectorAll(".wm-batch-word-chk").forEach((chk) => {
+        chk.checked = checked;
+        const card = chk.closest(".wm-batch-word-card");
+        if (card) {
+          card.classList.toggle("bg-rose-50/50", checked);
+          card.classList.toggle("border-cinnabar", checked);
+          card.classList.toggle("ring-1", checked);
+          card.classList.toggle("ring-cinnabar/30", checked);
+          card.classList.toggle("bg-white", !checked);
+          card.classList.toggle("border-[#D8E0EB]", !checked);
+        }
+      });
+      refreshBulkToolbarUI();
+    };
+  }
+
+  const bulkRemoveBtn = container.querySelector("#wm-custom-bulk-remove");
+  if (bulkRemoveBtn) {
+    bulkRemoveBtn.onclick = async () => {
+      const active = getActiveBatch(state.wordMasteryConfig);
+      const activeSet = new Set(active.ids || []);
+      const ids = [...panelUI.selectedBatchWordIds].filter((id) => activeSet.has(id));
+      if (ids.length === 0) return;
+      const next = removeWordsFromBatch(state.wordMasteryConfig, ids, active.id);
+      panelUI.selectedBatchWordIds.clear();
+      window.SoundFX?.playTap?.();
+      await persistConfig(next);
+      window.showToast?.(`已從「${active.name}」移出 ${ids.length} 個單字`, "info");
+    };
+  }
+
+  const bulkMasterBtn = container.querySelector("#wm-custom-bulk-master");
+  if (bulkMasterBtn) {
+    bulkMasterBtn.onclick = async () => {
+      const active = getActiveBatch(state.wordMasteryConfig);
+      const activeSet = new Set(active.ids || []);
+      const ids = [...panelUI.selectedBatchWordIds].filter((id) => activeSet.has(id));
+      if (ids.length === 0) return;
+      await batchSetWordsExcluded(state.licenseKey, ctx.db, ids, true, state.wordMasteryByLibrary, active.id);
+      await removeWordsFromAllWrongPools(state.licenseKey, ctx.db, ids);
+      panelUI.selectedBatchWordIds.clear();
+      window.SoundFX?.playCoin?.();
+      await persistConfig(state.wordMasteryConfig, active.autoRefill);
+      window.showToast?.(`已將 ${ids.length} 個單字設為熟練`, "success");
+    };
+  }
+
+  const bulkUnmasterBtn = container.querySelector("#wm-custom-bulk-unmaster");
+  if (bulkUnmasterBtn) {
+    bulkUnmasterBtn.onclick = async () => {
+      const active = getActiveBatch(state.wordMasteryConfig);
+      const activeSet = new Set(active.ids || []);
+      const ids = [...panelUI.selectedBatchWordIds].filter((id) => activeSet.has(id));
+      if (ids.length === 0) return;
+      await batchSetWordsExcluded(state.licenseKey, ctx.db, ids, false, state.wordMasteryByLibrary, active.id);
+      panelUI.selectedBatchWordIds.clear();
+      window.SoundFX?.playTap?.();
+      await persistConfig(state.wordMasteryConfig, active.autoRefill);
+      window.showToast?.(`已將 ${ids.length} 個單字移回重考`, "info");
+    };
+  }
 
   const customCommitReadyBtn = container.querySelector("#wm-custom-commit-ready");
   if (customCommitReadyBtn) {
     customCommitReadyBtn.onclick = async () => {
       const active = getActiveBatch(state.wordMasteryConfig);
-      const byId = new Map(getVisibleBank(panelUI.words).map((w) => [w._idKey, w]));
+      const byId = new Map(getCombinedWordBank(getVisibleBank(panelUI.words), state.wordMasteryConfig).map((w) => [w._idKey, w]));
       const map = getLibraryMasteryMap(state.wordMasteryByLibrary, active.id);
       const readyWords = active.ids
         .map((id) => byId.get(id))
@@ -900,7 +1038,7 @@ export function bindWordMasterySection(container, state, ctx) {
   if (printCustomBtn) {
     printCustomBtn.onclick = () => {
       const active = getActiveBatch(state.wordMasteryConfig);
-      const byId = new Map(getVisibleBank(panelUI.words).map((w) => [w._idKey, w]));
+      const byId = new Map(getCombinedWordBank(getVisibleBank(panelUI.words), state.wordMasteryConfig).map((w) => [w._idKey, w]));
       const map = getLibraryMasteryMap(state.wordMasteryByLibrary, active.id);
       const list = active.ids.map((id) => byId.get(id)).filter(Boolean).map((w) => ({
         word: getWordText(w),

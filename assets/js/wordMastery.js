@@ -1276,9 +1276,15 @@ export function parseBulkWordText(wordList = [], rawText = "") {
 }
 
 export function removeWordFromBatch(config, targetIdKey, batchId = null) {
+  return removeWordsFromBatch(config, [targetIdKey], batchId);
+}
+
+export function removeWordsFromBatch(config, targetIdKeys = [], batchId = null) {
   const cfg = normalizeWordMasteryConfig(config);
   const targetBatch = getActiveBatch(cfg, batchId);
-  const nextIds = targetBatch.ids.filter((id) => id !== targetIdKey);
+  const removeSet = new Set((targetIdKeys || []).map((id) => String(id || "").trim()).filter(Boolean));
+  if (removeSet.size === 0) return cfg;
+  const nextIds = targetBatch.ids.filter((id) => !removeSet.has(id));
   const nextBatches = cfg.batches.map((b) => (b.id === targetBatch.id ? { ...b, ids: nextIds } : b));
   const active = nextBatches.find((b) => b.id === cfg.activeBatchId) || nextBatches[0];
 
