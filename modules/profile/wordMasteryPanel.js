@@ -13,8 +13,10 @@ import {
   searchExternalWordsSync,
   lookupExternalWordAsync,
   makeExternalIdKey,
-  isExternalIdKey
-} from "../../assets/js/externalDict.js?v=20261217a";
+  isExternalIdKey,
+  cleanWordToken,
+  getWordStemCandidates
+} from "../../assets/js/externalDict.js?v=20261217d";
 import {
   SYSTEM_LIBRARY_ID,
   SYSTEM_LIBRARY_NAME,
@@ -73,6 +75,7 @@ const panelUI = {
   bulkOpen: false,
   bulkText: "",
   bulkReportHtml: "",
+  bulkPreview: null,
   extDictReady: false,
   selectedBatchWordIds: new Set()
 };
@@ -153,24 +156,35 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
   const isDefault = isDefaultCustomBatch(cfg, activeBatch.id);
   const batchIdSet = new Set(activeBatch.ids || []);
 
-  // 搜尋單字以加入本自訂題庫（GEPT 初級優先 + 49,976 字擴充英漢詞典）
-  const addQ = panelUI.customAddSearch.trim().toLowerCase();
-  const geptMatches = addQ
-    ? allWords
-        .filter((w) => {
+  // 搜尋單字以加入本自訂題庫（清理句點 ＋ 支援動詞三態原形 ＋ GEPT 優先 ＋ 49,976 字擴充英漢詞典）
+  const rawAddSearch = panelUI.customAddSearch.trim();
+  const addQLower = rawAddSearch.toLowerCase();
+  const cleanedQ = cleanWordToken(addQLower) || addQLower;
+  const stemCandidates = new Set(getWordStemCandidates(cleanedQ));
+  const geptMatches = cleanedQ
+    ? [
+        // 原形或精確符合優先
+        ...allWords.filter((w) => {
+          const word = getWordText(w).toLowerCase();
+          return word === cleanedQ || stemCandidates.has(word);
+        }),
+        ...allWords.filter((w) => {
           const word = getWordText(w).toLowerCase();
           const zh = getWordZh(w).toLowerCase();
-          return word.includes(addQ) || zh.includes(addQ);
+          return word !== cleanedQ && !stemCandidates.has(word) && (word.includes(cleanedQ) || zh.includes(cleanedQ));
         })
-        .slice(0, 12)
+      ].slice(0, 18)
     : [];
   const geptLowerSet = new Set(allWords.map((w) => getWordText(w).toLowerCase()));
-  const extMatches = addQ && geptMatches.length < 12
-    ? searchExternalWordsSync(addQ, geptLowerSet, 12 - geptMatches.length)
+  const extMatches = cleanedQ && geptMatches.length < 18
+    ? searchExternalWordsSync(cleanedQ, geptLowerSet, 18 - geptMatches.length)
     : [];
   const addMatches = [...geptMatches, ...extMatches];
-  const hasExactAddMatch = addQ && addMatches.some((w) => getWordText(w).toLowerCase() === addQ);
-  const canManualCreate = Boolean(addQ && !hasExactAddMatch && /^[a-zA-Z][a-zA-Z\s\-']{0,30}$/.test(panelUI.customAddSearch.trim()));
+  const hasExactAddMatch = cleanedQ && addMatches.some((w) => {
+    const wl = getWordText(w).toLowerCase();
+    return wl === cleanedQ || stemCandidates.has(wl);
+  });
+  const canManualCreate = Boolean(cleanedQ && !hasExactAddMatch && /^[a-zA-Z][a-zA-Z\s\-']{0,30}$/.test(cleanedQ));
 
   return `
     <div class="space-y-4">
@@ -279,38 +293,46 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
             </button>
           </div>
 
-          ${addQ ? `
-            <div class="p-3 rounded-xl bg-white border border-indigo-200 space-y-1.5 max-h-64 overflow-y-auto">
-              ${addMatches.length === 0 && !canManualCreate ? `<div class="text-xs text-mutedText text-center py-3">找不到符合「${escapeHtml(addQ)}」的單字</div>` : addMatches.map((w) => {
-                const word = getWordText(w);
-                const zh = getWordZh(w);
-                const pos = getWordPos(w);
-                const isExt = Boolean(w.isExternal || isExternalIdKey(w._idKey));
-                const alreadyIn = batchIdSet.has(w._idKey);
-                return `
-                  <div class="flex items-center justify-between gap-2 p-2 rounded-lg hover:bg-paperDark/50 border border-transparent hover:border-[#D8E0EB]">
-                    <div class="min-w-0 flex-1">
-                      <span class="font-black text-sm text-indigoInk">${escapeHtml(word)}</span>
-                      ${isExt ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black ml-1">擴充字</span>` : ""}
-                      ${pos ? `<span class="text-[11px] font-mono text-mutedText ml-1">${escapeHtml(pos)}</span>` : ""}
-                      <span class="text-xs text-mutedText ml-2">${escapeHtml(zh)}</span>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                      ${renderSpeakBtnHtml(word, { size: "xs" })}
-                      <button type="button" data-add-word-id="${escapeHtml(w._idKey)}" data-add-word-text="${escapeHtml(word)}" data-add-word-zh="${escapeHtml(zh)}" data-add-word-pos="${escapeHtml(pos)}" data-add-word-ext="${isExt ? "1" : "0"}" ${alreadyIn ? "disabled" : ""} class="wm-add-word-btn px-2.5 py-1 rounded-lg text-xs font-black cursor-pointer ${
-                        alreadyIn
-                          ? "bg-stone-100 text-mutedText cursor-default"
-                          : "bg-jade hover:bg-emerald-700 text-white"
-                      }">
-                        ${alreadyIn ? "已在庫內" : "+ 加入"}
-                      </button>
-                    </div>
-                  </div>
-                `;
-              }).join("")}
+          ${cleanedQ ? `
+            <div class="p-3 rounded-xl bg-white border border-indigo-200 space-y-2 max-h-72 overflow-y-auto">
+              ${addMatches.length === 0 && !canManualCreate ? `<div class="text-xs text-mutedText text-center py-3">找不到符合「${escapeHtml(cleanedQ)}」的單字</div>` : `
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  ${addMatches.map((w) => {
+                    const word = getWordText(w);
+                    const zh = getWordZh(w);
+                    const pos = getWordPos(w);
+                    const isExt = Boolean(w.isExternal || isExternalIdKey(w._idKey));
+                    const isStemHit = stemCandidates.has(word.toLowerCase());
+                    const alreadyIn = batchIdSet.has(w._idKey);
+                    return `
+                      <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-paper/50 hover:bg-paperDark/50 border border-[#E2E8F0] min-w-0">
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-1 flex-wrap">
+                            <span class="font-black text-sm text-indigoInk">${escapeHtml(word)}</span>
+                            ${isStemHit ? `<span class="px-1 py-0.2 rounded bg-sky-100 text-sky-900 text-[9px] font-black">原形</span>` : ""}
+                            ${isExt ? `<span class="px-1 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-black">擴充</span>` : ""}
+                            ${pos ? `<span class="text-[10px] font-mono text-mutedText">${escapeHtml(pos)}</span>` : ""}
+                          </div>
+                          <div class="text-xs text-mutedText truncate">${escapeHtml(zh)}</div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                          ${renderSpeakBtnHtml(word, { size: "xs" })}
+                          <button type="button" data-add-word-id="${escapeHtml(w._idKey)}" data-add-word-text="${escapeHtml(word)}" data-add-word-zh="${escapeHtml(zh)}" data-add-word-pos="${escapeHtml(pos)}" data-add-word-ext="${isExt ? "1" : "0"}" ${alreadyIn ? "disabled" : ""} class="wm-add-word-btn px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
+                            alreadyIn
+                              ? "bg-stone-100 text-mutedText cursor-default"
+                              : "bg-jade hover:bg-emerald-700 text-white"
+                          }">
+                            ${alreadyIn ? "已加" : "+ 加入"}
+                          </button>
+                        </div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              `}
               ${canManualCreate ? `
                 <form id="wm-manual-add-form" class="mt-2 pt-2 border-t border-dashed border-amber-300 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-amber-50/60 p-2.5 rounded-lg">
-                  <span class="text-xs font-black text-indigoInk shrink-0">自行加入「${escapeHtml(panelUI.customAddSearch.trim())}」：</span>
+                  <span class="text-xs font-black text-indigoInk shrink-0">自行加入「${escapeHtml(cleanedQ)}」：</span>
                   <input type="text" id="wm-manual-zh-input" required maxlength="60" placeholder="請輸入中文翻譯（例如：n. 範例；測試）" class="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 text-xs text-inkText focus:outline-none focus:border-indigoInk" />
                   <button type="submit" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shrink-0 cursor-pointer">+ 手動加入</button>
                 </form>
@@ -319,22 +341,93 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
           ` : ""}
 
           ${panelUI.bulkOpen ? `
-            <div class="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2.5">
+            <div class="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-3">
               <div class="text-xs font-black text-indigoInk">
-                <i class="fa-solid fa-wand-magic-sparkles text-cinnabar mr-1"></i>智慧批次貼上（可貼老師的段考單字清單，支援換行／逗號／空白／編號）
+                <i class="fa-solid fa-wand-magic-sparkles text-cinnabar mr-1"></i>智慧批次貼上（先比對預覽、增刪確認後再匯入；自動去除句點並將動詞三態對應回原形）
               </div>
               <textarea
                 id="wm-bulk-textarea"
                 rows="3"
-                placeholder="例如：apple, banana, library, beautiful, finish..."
+                placeholder="例如：support., studied, went, apple, ephemeral 朝生暮死的..."
                 class="w-full p-3 rounded-xl bg-white border border-indigo-200 text-xs sm:text-sm font-mono text-inkText focus:outline-none focus:border-indigoInk"
               >${escapeHtml(panelUI.bulkText)}</textarea>
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-[11px] text-mutedText">自動大小寫不敏感比對，拼錯字還會提供相似建議</span>
-                <button type="button" id="wm-bulk-import-btn" class="px-4 py-2 rounded-xl bg-cinnabar hover:bg-cinnabarHover text-white text-xs font-black shadow-sm cursor-pointer">
-                  <i class="fa-solid fa-file-import mr-1"></i>比對並匯入「${escapeHtml(activeBatch.name)}」
+                <span class="text-[11px] text-mutedText">支援換行／逗號／空格／編號，先比對預覽再決定要匯入哪些字</span>
+                <button type="button" id="wm-bulk-preview-btn" class="px-4 py-2 rounded-xl bg-indigoInk hover:bg-indigoLight text-white text-xs font-black shadow-sm cursor-pointer">
+                  <i class="fa-solid fa-magnifying-glass-chart mr-1"></i>1. 比對預覽清單
                 </button>
               </div>
+              ${panelUI.bulkPreview ? (() => {
+                const pv = panelUI.bulkPreview;
+                const pvCheckedCount = pv.items.filter((x) => x.checked && !x.alreadyIn).length;
+                return `
+                  <div class="p-3 rounded-xl bg-white border border-indigo-200 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E9EFF6]">
+                      <div class="text-xs font-black text-indigoInk">
+                        預覽結果：共比對到 <span class="text-jade">${pv.items.length}</span> 字（可勾選／刪除／編輯中文）
+                      </div>
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" id="wm-pv-sel-all" class="px-2.5 py-1 rounded-lg bg-paper border border-[#CFD9E7] text-[11px] font-bold text-indigoInk cursor-pointer">全選可匯入</button>
+                        <button type="button" id="wm-pv-clear" class="px-2.5 py-1 rounded-lg bg-paper border border-[#CFD9E7] text-[11px] font-bold text-mutedText cursor-pointer">取消預覽</button>
+                        <button type="button" id="wm-bulk-confirm-btn" ${pvCheckedCount === 0 ? "disabled" : ""} class="px-3.5 py-1.5 rounded-lg bg-cinnabar hover:bg-cinnabarHover text-white text-xs font-black shadow-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                          <i class="fa-solid fa-check mr-1"></i>2. 確認匯入已勾選 (${pvCheckedCount})
+                        </button>
+                      </div>
+                    </div>
+
+                    ${pv.items.length > 0 ? `
+                      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1">
+                        ${pv.items.map((it, idx) => `
+                          <div class="flex items-start gap-2 p-2 rounded-lg border text-xs min-w-0 ${
+                            it.alreadyIn ? "bg-stone-50 border-stone-200 opacity-75" : it.checked ? "bg-emerald-50/40 border-emerald-300" : "bg-white border-[#D8E0EB]"
+                          }">
+                            <input type="checkbox" data-pv-idx="${idx}" ${it.checked ? "checked" : ""} ${it.alreadyIn ? "disabled" : ""} class="wm-pv-chk mt-1 w-4 h-4 accent-jade shrink-0 cursor-pointer" />
+                            <div class="min-w-0 flex-1 space-y-1">
+                              <div class="flex items-center justify-between gap-1">
+                                <div class="flex items-center gap-1 flex-wrap min-w-0">
+                                  <span class="font-black text-indigoInk truncate">${escapeHtml(it.word)}</span>
+                                  ${it.matchedFrom && it.matchedFrom.toLowerCase() !== it.word.toLowerCase() ? `<span class="text-[10px] text-sky-800 bg-sky-100 px-1 rounded">←${escapeHtml(it.matchedFrom)}</span>` : ""}
+                                  ${it.isExternal ? `<span class="text-[9px] font-black bg-amber-100 text-amber-900 px-1 rounded">擴充</span>` : `<span class="text-[9px] font-black bg-indigo-100 text-indigoInk px-1 rounded">GEPT</span>`}
+                                  ${it.alreadyIn ? `<span class="text-[9px] font-bold text-mutedText">已在庫內</span>` : ""}
+                                </div>
+                                <button type="button" data-pv-del="${idx}" class="wm-pv-del-btn text-mutedText hover:text-cinnabar px-1 cursor-pointer" title="從預覽移除"><i class="fa-solid fa-xmark"></i></button>
+                              </div>
+                              ${it.isExternal && !it.alreadyIn
+                                ? `<input type="text" data-pv-zh-idx="${idx}" value="${escapeHtml(it.zh)}" placeholder="中文翻譯" class="wm-pv-zh-input w-full px-2 py-0.5 rounded bg-white border border-[#CFD9E7] text-[11px] text-inkText" />`
+                                : `<div class="text-[11px] text-mutedText truncate">${escapeHtml(it.zh)}</div>`
+                              }
+                            </div>
+                          </div>
+                        `).join("")}
+                      </div>
+                    ` : ""}
+
+                    ${pv.unmatched.length > 0 ? `
+                      <div class="pt-2 border-t border-dashed border-rose-200 space-y-1.5">
+                        <div class="text-xs font-bold text-cinnabar">查無翻譯（${pv.unmatched.length} 筆，可點近似字加入預覽，或填寫中文加入）：</div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-1">
+                          ${pv.unmatched.map((u, uIdx) => `
+                            <div class="p-2 rounded-lg bg-rose-50/50 border border-rose-200 text-xs space-y-1">
+                              <div class="flex items-center justify-between gap-1">
+                                <span class="font-mono font-bold text-rose-700">${escapeHtml(u.token)}</span>
+                                <div class="flex items-center gap-1 flex-wrap">
+                                  ${(u.suggestions || []).map((s) => `
+                                    <button type="button" data-pv-sugg-uidx="${uIdx}" data-pv-sugg-id="${escapeHtml(s._idKey)}" class="wm-pv-sugg-btn px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigoInk font-mono text-[10px] font-bold border border-indigo-200 cursor-pointer">+ ${escapeHtml(getWordText(s))}</button>
+                                  `).join("")}
+                                </div>
+                              </div>
+                              <div class="flex items-center gap-1">
+                                <input type="text" data-pv-manual-zh="${uIdx}" placeholder="輸入中文翻譯..." class="flex-1 px-2 py-0.5 rounded bg-white border border-rose-200 text-[11px]" />
+                                <button type="button" data-pv-manual-add="${uIdx}" class="wm-pv-manual-btn px-2 py-0.5 rounded bg-amber-600 text-white text-[10px] font-black cursor-pointer">加入預覽</button>
+                              </div>
+                            </div>
+                          `).join("")}
+                        </div>
+                      </div>
+                    ` : ""}
+                  </div>
+                `;
+              })() : ""}
               ${panelUI.bulkReportHtml ? `<div class="pt-1">${panelUI.bulkReportHtml}</div>` : ""}
             </div>
           ` : ""}
@@ -342,7 +435,7 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
 
         <!-- 本自訂題庫單字清單（多欄緊湊格狀 + Checkbox 批次操作） -->
         ${customWords.length === 0 ? `
-          <div class="py-10 text-center bg-white rounded-2xl border border-dashed border-[#CFD9E7] space-y-2">
+          <div class="py-5 px-4 text-center bg-white rounded-2xl border border-dashed border-[#CFD9E7] space-y-1">
             <p class="text-sm font-bold text-indigoInk">「${escapeHtml(activeBatch.name)}」目前是空的</p>
             <p class="text-xs text-mutedText">請用上方搜尋框或「批次貼上單字匯入」加入段考範圍單字，或勾選「自動從全系統題庫補滿」！</p>
           </div>
@@ -372,7 +465,7 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
               </div>
 
               <!-- 多欄緊湊單字格 -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[380px] overflow-y-auto pr-1">
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 max-h-[420px] overflow-y-auto pr-1">
                 ${customWords.map((item) => {
                   const word = getWordText(item);
                   const zh = getWordZh(item);
@@ -504,43 +597,49 @@ function buildSystemReservoirHtml(cfg, words, sysMap, summary, thresholdOpts) {
         </div>
       </div>
 
-      <!-- 大水庫單字列表 -->
-      <div class="space-y-2 max-h-[380px] overflow-y-auto pr-1">
-        ${slice.length === 0 ? `<div class="py-8 text-center text-xs text-mutedText">找不到符合條件的單字</div>` : slice.map((item) => {
-          const word = getWordText(item);
-          const zh = getWordZh(item);
-          const pos = getWordPos(item);
-          const st = Number(sysMap[item._idKey] || 0);
-          const mastered = isInMasteredBank(st);
-          const ready = isReadyForMasteredBank(st, cfg.systemThreshold);
-          const cnt = getCorrectCount(st);
+      <!-- 大水庫單字列表（多欄緊湊格狀） -->
+      <div class="max-h-[420px] overflow-y-auto pr-1">
+        ${slice.length === 0 ? `<div class="py-6 text-center text-xs text-mutedText">找不到符合條件的單字</div>` : `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            ${slice.map((item) => {
+              const word = getWordText(item);
+              const zh = getWordZh(item);
+              const pos = getWordPos(item);
+              const st = Number(sysMap[item._idKey] || 0);
+              const mastered = isInMasteredBank(st);
+              const ready = isReadyForMasteredBank(st, cfg.systemThreshold);
+              const cnt = getCorrectCount(st);
 
-          let badge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-paperDark text-mutedText">累積 ${cnt}/${cfg.systemThreshold}</span>`;
-          if (mastered) badge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-jade border border-emerald-300">已納入熟練庫</span>`;
-          else if (ready) badge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">已達標 ${cnt}/${cfg.systemThreshold}</span>`;
+              let badge = `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-paperDark text-mutedText">${cnt}/${cfg.systemThreshold}</span>`;
+              if (mastered) badge = `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-jade border border-emerald-300">熟練</span>`;
+              else if (ready) badge = `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">達標</span>`;
 
-          return `
-            <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-[#D8E0EB]">
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="font-black text-sm text-indigoInk">${escapeHtml(word)}</span>
-                  ${pos ? `<span class="text-[10px] font-mono text-mutedText">${escapeHtml(pos)}</span>` : ""}
-                  ${badge}
+              return `
+                <div class="flex flex-col justify-between gap-1.5 p-2.5 rounded-xl bg-white border border-[#D8E0EB] min-w-0">
+                  <div class="flex items-start justify-between gap-1.5">
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-1 flex-wrap">
+                        <span class="font-black text-sm text-indigoInk">${escapeHtml(word)}</span>
+                        ${pos ? `<span class="text-[10px] font-mono text-mutedText">${escapeHtml(pos)}</span>` : ""}
+                        ${badge}
+                      </div>
+                      <div class="text-xs text-mutedText truncate mt-0.5">${escapeHtml(zh)}</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center justify-end gap-1 pt-1 border-t border-[#F1F5F9]">
+                    ${renderSpeakBtnHtml(word, { size: "xs" })}
+                    ${renderWordDetailBtnHtml(item._idKey, { word, label: "詳解", size: "xs" })}
+                    <button type="button" data-sys-master-id="${escapeHtml(item._idKey)}" data-is-mastered="${mastered ? "1" : "0"}" class="wm-sys-master-btn px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                      mastered ? "bg-emerald-50 text-jade border-emerald-300" : "bg-paperDark hover:bg-amber-50 text-indigoInk border-[#CFD9E7]"
+                    }">
+                      ${mastered ? "重考" : "熟練"}
+                    </button>
+                  </div>
                 </div>
-                <div class="text-xs text-mutedText truncate mt-0.5">${escapeHtml(zh)}</div>
-              </div>
-              <div class="flex items-center gap-1.5 shrink-0">
-                ${renderSpeakBtnHtml(word, { size: "xs" })}
-                ${renderWordDetailBtnHtml(item._idKey, { word, label: "詳解", size: "xs" })}
-                <button type="button" data-sys-master-id="${escapeHtml(item._idKey)}" data-is-mastered="${mastered ? "1" : "0"}" class="wm-sys-master-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                  mastered ? "bg-emerald-50 text-jade border-emerald-300" : "bg-paperDark hover:bg-amber-50 text-indigoInk border-[#CFD9E7]"
-                }">
-                  ${mastered ? "移回重考" : "設熟練"}
-                </button>
-              </div>
-            </div>
-          `;
-        }).join("")}
+              `;
+            }).join("")}
+          </div>
+        `}
       </div>
 
       ${filtered.length > slice.length ? `
@@ -609,6 +708,7 @@ export function bindWordMasterySection(container, state, ctx) {
       const batchId = btn.getAttribute("data-select-batch");
       if (!batchId) return;
       panelUI.bulkReportHtml = "";
+      panelUI.bulkPreview = null;
       panelUI.selectedBatchWordIds.clear();
       window.SoundFX?.playTap?.();
       await persistConfig({ ...state.wordMasteryConfig, activeBatchId: batchId });
@@ -745,7 +845,7 @@ export function bindWordMasterySection(container, state, ctx) {
   if (manualAddForm) {
     manualAddForm.onsubmit = async (e) => {
       e.preventDefault();
-      const rawWord = panelUI.customAddSearch.trim();
+      const rawWord = cleanWordToken(panelUI.customAddSearch);
       const rawZh = (container.querySelector("#wm-manual-zh-input")?.value || "").trim();
       if (!rawWord || !rawZh) return;
       const extItem = {
@@ -783,11 +883,12 @@ export function bindWordMasterySection(container, state, ctx) {
     bulkTa.oninput = (e) => { panelUI.bulkText = e.target.value; };
   }
 
-  const bulkImportBtn = container.querySelector("#wm-bulk-import-btn");
-  if (bulkImportBtn) {
-    bulkImportBtn.onclick = async () => {
+  const bulkPreviewBtn = container.querySelector("#wm-bulk-preview-btn");
+  if (bulkPreviewBtn) {
+    bulkPreviewBtn.onclick = async () => {
       const visibleWords = getVisibleBank(panelUI.words);
       const active = getActiveBatch(state.wordMasteryConfig);
+      const activeIdSet = new Set(active.ids || []);
 
       // 預先解析可能附帶中文的行（例如 "ephemeral 朝生暮死的" 或 "ephemeral - 短暫的"）
       const inlineZhMap = new Map();
@@ -795,78 +896,228 @@ export function bindWordMasterySection(container, state, ctx) {
       String(panelUI.bulkText || "").split(/\r?\n/).forEach((ln) => {
         const t = ln.trim();
         if (!t) return;
-        const m = t.match(/^([a-zA-Z][a-zA-Z\-']{1,30})[\s\-:：\t]+([^\x00-\x7F].*)$/);
+        const m = t.match(/^([a-zA-Z][a-zA-Z.\-']{1,30})[\s\-:：\t]+([^\x00-\x7F].*)$/);
         if (m) {
-          inlineZhMap.set(m[1].toLowerCase(), m[2].trim());
-          cleanedLines.push(m[1]);
+          const cw = cleanWordToken(m[1]).toLowerCase() || m[1].toLowerCase();
+          inlineZhMap.set(cw, m[2].trim());
+          cleanedLines.push(cw);
         } else {
           cleanedLines.push(t);
         }
       });
 
       const { matchedItems, unmatchedEntries } = parseBulkWordText(visibleWords, cleanedLines.join("\n"));
+      const seenKeys = new Set();
+      const previewItems = [];
 
-      // 對 GEPT 找不到的單字，從 49,976 字擴充英漢詞典或行內中文補齊
-      const extItems = [];
+      matchedItems.forEach((it) => {
+        if (seenKeys.has(it._idKey)) return;
+        seenKeys.add(it._idKey);
+        const alreadyIn = activeIdSet.has(it._idKey);
+        previewItems.push({
+          _idKey: it._idKey,
+          word: getWordText(it),
+          zh: getWordZh(it),
+          pos: getWordPos(it),
+          isExternal: false,
+          matchedFrom: it._matchedFrom || "",
+          alreadyIn,
+          checked: !alreadyIn
+        });
+      });
+
       const stillUnmatched = [];
       if (unmatchedEntries.length > 0) {
         await loadExternalDict();
         for (const entry of unmatchedEntries) {
-          const tok = entry.token;
+          const tok = cleanWordToken(entry.token) || entry.token;
           const lower = tok.toLowerCase();
           const dictHit = await lookupExternalWordAsync(lower);
           const customZh = inlineZhMap.get(lower);
           if (dictHit) {
-            extItems.push(customZh ? { ...dictHit, zh: customZh } : dictHit);
+            if (seenKeys.has(dictHit._idKey)) continue;
+            seenKeys.add(dictHit._idKey);
+            const alreadyIn = activeIdSet.has(dictHit._idKey);
+            previewItems.push({
+              _idKey: dictHit._idKey,
+              word: dictHit.word,
+              zh: customZh || dictHit.zh,
+              pos: dictHit.pos || "",
+              isExternal: true,
+              matchedFrom: dictHit.matchedFrom || (lower !== dictHit.word.toLowerCase() ? tok : ""),
+              alreadyIn,
+              checked: !alreadyIn
+            });
           } else if (customZh) {
-            extItems.push({
-              _idKey: makeExternalIdKey(tok),
+            const idKey = makeExternalIdKey(tok);
+            if (seenKeys.has(idKey)) continue;
+            seenKeys.add(idKey);
+            const alreadyIn = activeIdSet.has(idKey);
+            previewItems.push({
+              _idKey: idKey,
               word: tok,
               zh: customZh,
               pos: "",
-              isExternal: true
+              isExternal: true,
+              matchedFrom: "",
+              alreadyIn,
+              checked: !alreadyIn
             });
           } else {
-            stillUnmatched.push(entry);
+            stillUnmatched.push({ token: tok, suggestions: entry.suggestions || [] });
           }
         }
       }
 
-      let nextCfg = upsertCustomWordsToConfig(state.wordMasteryConfig, extItems);
-      const allMatched = [...matchedItems, ...extItems];
+      panelUI.bulkReportHtml = "";
+      panelUI.bulkPreview = { items: previewItems, unmatched: stillUnmatched };
+      window.SoundFX?.playTap?.();
+      rerender();
+    };
+  }
+
+  // 批次預覽區互動（勾選、編輯中文、刪除、近似字／手動加入預覽、確認匯入）
+  container.querySelectorAll(".wm-pv-chk").forEach((chk) => {
+    chk.onchange = () => {
+      const idx = Number(chk.getAttribute("data-pv-idx"));
+      if (panelUI.bulkPreview?.items?.[idx]) {
+        panelUI.bulkPreview.items[idx].checked = chk.checked;
+        const cnt = panelUI.bulkPreview.items.filter((x) => x.checked && !x.alreadyIn).length;
+        const btn = container.querySelector("#wm-bulk-confirm-btn");
+        if (btn) {
+          btn.disabled = cnt === 0;
+          btn.innerHTML = `<i class="fa-solid fa-check mr-1"></i>2. 確認匯入已勾選 (${cnt})`;
+        }
+      }
+    };
+  });
+
+  container.querySelectorAll(".wm-pv-zh-input").forEach((inp) => {
+    inp.oninput = () => {
+      const idx = Number(inp.getAttribute("data-pv-zh-idx"));
+      if (panelUI.bulkPreview?.items?.[idx]) {
+        panelUI.bulkPreview.items[idx].zh = inp.value;
+      }
+    };
+  });
+
+  container.querySelectorAll(".wm-pv-del-btn").forEach((btn) => {
+    btn.onclick = () => {
+      const idx = Number(btn.getAttribute("data-pv-del"));
+      if (panelUI.bulkPreview?.items) {
+        panelUI.bulkPreview.items.splice(idx, 1);
+        rerender();
+      }
+    };
+  });
+
+  container.querySelectorAll(".wm-pv-sugg-btn").forEach((btn) => {
+    btn.onclick = () => {
+      const uIdx = Number(btn.getAttribute("data-pv-sugg-uidx"));
+      const idKey = btn.getAttribute("data-pv-sugg-id");
+      const active = getActiveBatch(state.wordMasteryConfig);
+      const activeIdSet = new Set(active.ids || []);
+      const visibleWords = getVisibleBank(panelUI.words);
+      const item = visibleWords.find((w) => w._idKey === idKey);
+      if (item && panelUI.bulkPreview) {
+        if (!panelUI.bulkPreview.items.some((x) => x._idKey === item._idKey)) {
+          const alreadyIn = activeIdSet.has(item._idKey);
+          panelUI.bulkPreview.items.push({
+            _idKey: item._idKey,
+            word: getWordText(item),
+            zh: getWordZh(item),
+            pos: getWordPos(item),
+            isExternal: false,
+            matchedFrom: "",
+            alreadyIn,
+            checked: !alreadyIn
+          });
+        }
+        panelUI.bulkPreview.unmatched.splice(uIdx, 1);
+        rerender();
+      }
+    };
+  });
+
+  container.querySelectorAll(".wm-pv-manual-btn").forEach((btn) => {
+    btn.onclick = () => {
+      const uIdx = Number(btn.getAttribute("data-pv-manual-add"));
+      const zhInp = container.querySelector(`[data-pv-manual-zh="${uIdx}"]`);
+      const rawZh = (zhInp?.value || "").trim();
+      if (!rawZh) {
+        window.showToast?.("請先輸入中文翻譯再加入預覽！", "warn");
+        return;
+      }
+      const entry = panelUI.bulkPreview?.unmatched?.[uIdx];
+      if (!entry) return;
+      const tok = cleanWordToken(entry.token) || entry.token;
+      const idKey = makeExternalIdKey(tok);
+      const active = getActiveBatch(state.wordMasteryConfig);
+      const alreadyIn = (active.ids || []).includes(idKey);
+      if (!panelUI.bulkPreview.items.some((x) => x._idKey === idKey)) {
+        panelUI.bulkPreview.items.push({
+          _idKey: idKey,
+          word: tok,
+          zh: rawZh,
+          pos: "",
+          isExternal: true,
+          matchedFrom: "",
+          alreadyIn,
+          checked: !alreadyIn
+        });
+      }
+      panelUI.bulkPreview.unmatched.splice(uIdx, 1);
+      rerender();
+    };
+  });
+
+  container.querySelector("#wm-pv-sel-all")?.addEventListener("click", () => {
+    if (!panelUI.bulkPreview) return;
+    panelUI.bulkPreview.items.forEach((x) => { if (!x.alreadyIn) x.checked = true; });
+    rerender();
+  });
+
+  container.querySelector("#wm-pv-clear")?.addEventListener("click", () => {
+    panelUI.bulkPreview = null;
+    rerender();
+  });
+
+  const bulkConfirmBtn = container.querySelector("#wm-bulk-confirm-btn");
+  if (bulkConfirmBtn) {
+    bulkConfirmBtn.onclick = async () => {
+      if (!panelUI.bulkPreview) return;
+      const chosen = panelUI.bulkPreview.items.filter((x) => x.checked && !x.alreadyIn);
+      if (chosen.length === 0) return;
+
+      const visibleWords = getVisibleBank(panelUI.words);
+      const active = getActiveBatch(state.wordMasteryConfig);
+      const extItems = chosen.filter((x) => x.isExternal).map((x) => ({
+        _idKey: x._idKey,
+        word: x.word,
+        zh: String(x.zh || "").trim(),
+        pos: x.pos || "",
+        isExternal: true
+      }));
+
+      const nextCfg = upsertCustomWordsToConfig(state.wordMasteryConfig, extItems);
       const bank = getCombinedWordBank(visibleWords, nextCfg);
       const res = addWordsBulkToActiveBatch(
         bank,
         state.wordMasteryByLibrary,
         nextCfg,
-        allMatched.map((x) => x._idKey),
+        chosen.map((x) => x._idKey),
         active.id
       );
 
       const geptAdded = res.addedIds.filter((id) => !isExternalIdKey(id)).length;
       const extAdded = res.addedIds.length - geptAdded;
-
-      let report = `<div class="p-3 rounded-xl bg-white border border-indigo-200 text-xs space-y-1.5">`;
-      report += `<div class="font-black text-jade">✓ 成功新增 ${res.addedCount} 字` +
-        (geptAdded > 0 && extAdded > 0 ? `（含 GEPT ${geptAdded} 字 ＋ 擴充對照 ${extAdded} 字）` : extAdded > 0 ? `（擴充對照 ${extAdded} 字）` : "") +
-        (res.skippedDuplicateIds.length ? `｜已存在略過 ${res.skippedDuplicateIds.length} 字` : "") +
-        (res.skippedFullIds.length ? `｜超過上限未加入 ${res.skippedFullIds.length} 字` : "") +
+      panelUI.bulkReportHtml = `
+        <div class="p-3 rounded-xl bg-white border border-emerald-300 text-xs font-black text-jade">
+          ✓ 已確認匯入 ${res.addedCount} 字至「${escapeHtml(active.name)}」` +
+          (geptAdded > 0 && extAdded > 0 ? `（GEPT ${geptAdded} 字 ＋ 擴充對照 ${extAdded} 字）` : extAdded > 0 ? `（擴充對照 ${extAdded} 字）` : "") +
+          (res.skippedFullIds.length ? `｜超過上限未加入 ${res.skippedFullIds.length} 字` : "") +
         `</div>`;
-
-      if (stillUnmatched.length > 0) {
-        report += `<div class="text-cinnabar font-bold">詞典查無中文翻譯（${stillUnmatched.length} 筆，可直接在後方貼上中文或使用搜尋欄手動加入）：</div>`;
-        report += `<div class="space-y-1">`;
-        stillUnmatched.slice(0, 10).forEach((entry) => {
-          const suggHtml = entry.suggestions.length > 0
-            ? entry.suggestions.map((s) => `<button type="button" data-add-word-id="${escapeHtml(s._idKey)}" class="wm-add-word-btn px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigoInk font-mono font-bold border border-indigo-200 cursor-pointer">+ ${escapeHtml(getWordText(s))}</button>`).join(" ")
-            : `<span class="text-mutedText">（無近似字）</span>`;
-          report += `<div class="flex flex-wrap items-center gap-1.5"><span class="font-mono font-bold text-rose-700">${escapeHtml(entry.token)}</span> → ${suggHtml}</div>`;
-        });
-        report += `</div>`;
-      }
-      report += `</div>`;
-
-      panelUI.bulkReportHtml = report;
+      panelUI.bulkPreview = null;
       if (res.addedCount > 0) {
         panelUI.bulkText = "";
         window.SoundFX?.playCoin?.();

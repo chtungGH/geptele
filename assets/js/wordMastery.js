@@ -5,6 +5,7 @@
 // - 維持純記憶體單字庫與限量 LRU 例句快取（不將題庫／例句明文寫入磁碟）
 
 import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261212a";
+import { cleanWordToken, getWordStemCandidates } from "./externalDict.js?v=20261217d";
 
 export const DEFAULT_MASTERY_THRESHOLD = 5;
 export const MIN_MASTERY_THRESHOLD = 1;
@@ -1214,11 +1215,12 @@ export function parseBulkWordText(wordList = [], rawText = "") {
     }
     if (/\s+/.test(seg)) {
       seg.split(/\s+/).forEach((part) => {
-        const clean = part.replace(/^[^a-zA-Z]+|[^a-zA-Z.]+$/g, "").trim();
+        const pLow = part.toLowerCase();
+        const clean = exactMap.has(pLow) ? part : cleanWordToken(part);
         if (clean) tokens.push(clean);
       });
     } else {
-      const clean = seg.replace(/^[^a-zA-Z]+|[^a-zA-Z.]+$/g, "").trim();
+      const clean = exactMap.has(lower) ? seg : cleanWordToken(seg);
       if (clean) tokens.push(clean);
     }
   });
@@ -1261,11 +1263,32 @@ export function parseBulkWordText(wordList = [], rawText = "") {
       });
       return;
     }
-    if (seenUnmatched.has(lower)) return;
-    seenUnmatched.add(lower);
+    // 清除句點並嘗試動詞三態／詞形還原為原形
+    const stripped = cleanWordToken(lower);
+    if (stripped && exactMap.has(stripped)) {
+      exactMap.get(stripped).forEach((item) => {
+        if (!matchedMap.has(item._idKey)) matchedMap.set(item._idKey, item);
+      });
+      return;
+    }
+    const stems = getWordStemCandidates(stripped || lower);
+    let stemMatched = false;
+    for (const st of stems) {
+      if (exactMap.has(st)) {
+        exactMap.get(st).forEach((item) => {
+          if (!matchedMap.has(item._idKey)) matchedMap.set(item._idKey, { ...item, _matchedFrom: tok });
+        });
+        stemMatched = true;
+        break;
+      }
+    }
+    if (stemMatched) return;
+
+    if (seenUnmatched.has(stripped || lower)) return;
+    seenUnmatched.add(stripped || lower);
     unmatchedEntries.push({
-      token: tok,
-      suggestions: findSuggestions(lower)
+      token: stripped || tok,
+      suggestions: findSuggestions(stripped || lower)
     });
   });
 

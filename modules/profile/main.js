@@ -13,7 +13,7 @@ import { renderAvatarSection, bindAvatarSection } from "./avatar.js?v=20261212a"
 import { renderThemePickerSection, bindThemePickerSection } from "./themePicker.js?v=20261212a";
 import { renderCheckinSection, bindCheckinSection } from "./checkin.js?v=20261212a";
 import { renderProgressSection, bindProgressSection } from "./progress.js?v=20261212a";
-import { renderWordMasterySection, bindWordMasterySection } from "./wordMasteryPanel.js?v=20261217c";
+import { renderWordMasterySection, bindWordMasterySection } from "./wordMasteryPanel.js?v=20261217d";
 import { renderCardsSummarySection, bindCardsSummarySection } from "./cardsSummary.js?v=20261212a";
 import { FAQ_ITEMS, renderFaqSection, renderFeedbackCardHtml } from "./legalFeedback.js?v=20261212a";
 import {
