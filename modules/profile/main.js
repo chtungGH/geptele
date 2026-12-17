@@ -13,7 +13,7 @@ import { renderAvatarSection, bindAvatarSection } from "./avatar.js?v=20261212a"
 import { renderThemePickerSection, bindThemePickerSection } from "./themePicker.js?v=20261212a";
 import { renderCheckinSection, bindCheckinSection } from "./checkin.js?v=20261212a";
 import { renderProgressSection, bindProgressSection } from "./progress.js?v=20261212a";
-import { renderWordMasterySection, bindWordMasterySection } from "./wordMasteryPanel.js?v=20261217d";
+import { renderWordMasterySection, bindWordMasterySection } from "./wordMasteryPanel.js?v=20261217e";
 import { renderCardsSummarySection, bindCardsSummarySection } from "./cardsSummary.js?v=20261212a";
 import { FAQ_ITEMS, renderFaqSection, renderFeedbackCardHtml } from "./legalFeedback.js?v=20261212a";
 import {
@@ -121,7 +121,7 @@ export default {
 
         <!-- 4. 題庫設定：全系統題庫 ＋ 自訂題庫 ＋ 錯題本（可折疊，預設收合） -->
         <section class="academy-card p-5 sm:p-6">
-          ${renderFoldHeader("library", "fa-solid fa-layer-group text-jade", "題庫設定（全系統題庫・自訂題庫・錯題本）", "每個題庫獨立計算熟練次數與門檻；可建立最多 10 組自訂題庫、檢視／列印個人錯題本與 A4 單字清單", "展開設定", "emerald")}
+          ${renderFoldHeader("library", "fa-solid fa-layer-group text-jade", "題庫設定（全系統題庫・自訂題庫・錯題本）", "每個題庫獨立計算熟練次數與門檻；可建立最多 20 組自訂題庫、檢視／列印個人錯題本與 A4 單字清單", "展開設定", "emerald")}
           <div data-fold-body="library" class="hidden pt-4 mt-4 border-t border-[#E9EFF6] animate-fade-in">
             <div id="slot-word-mastery"></div>
           </div>

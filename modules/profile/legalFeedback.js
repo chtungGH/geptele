@@ -120,7 +120,7 @@ export const FAQ_ITEMS = [
                 <td class="py-2.5 px-3.5 text-center text-mutedText">僅本機體驗</td>
                 <td class="py-2.5 px-3.5 text-center">自訂題庫（單字搜尋加入）</td>
                 <td class="py-2.5 px-3.5 text-center font-bold bg-amber-50/45 leading-snug">
-                  <div>最多 10 組自訂題庫</div>
+                  <div>最多 20 組自訂題庫</div>
                   <div class="text-[11px] text-cinnabar font-black">＋批次貼上匯入與 A4 列印</div>
                 </td>
               </tr>
@@ -241,7 +241,7 @@ export const FAQ_ITEMS = [
     cat: "library",
     catLabel: "題庫熟練",
     q: "「全系統題庫」和「自訂題庫」有什麼差別？熟練紀錄會互相影響嗎？",
-    a: "每個題庫（包含全系統題庫與最多 10 組自訂題庫）皆獨立計算熟練次數、獨立設定熟練門檻與獨立重置。例如把學校段考 Unit 1～3 建一組自訂題庫特訓，就算重置進度，也完全不會影響全系統題庫的熟練紀錄。"
+    a: "每個題庫（包含全系統題庫與最多 20 組自訂題庫）皆獨立計算熟練次數、獨立設定熟練門檻與獨立重置。例如把學校段考 Unit 1～3 建一組自訂題庫特訓，就算重置進度，也完全不會影響全系統題庫的熟練紀錄。"
   },
   {
     id: "faq-mastered-review",

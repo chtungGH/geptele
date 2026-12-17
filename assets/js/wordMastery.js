@@ -20,7 +20,7 @@ export const SYSTEM_LIBRARY_NAME = "全系統題庫";
 export const DEFAULT_BATCH_ID = "batch_default";
 export const DEFAULT_CUSTOM_LIBRARY_NAME = "預設自訂題庫";
 
-export const MAX_BATCH_GROUPS = 10;
+export const MAX_BATCH_GROUPS = 20;
 export const MAX_ITEMS_PER_BATCH = 100;
 export const DEFAULT_FILL_SIZE = 30;
 export const MIN_FILL_SIZE = 10;

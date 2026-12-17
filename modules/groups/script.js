@@ -1357,7 +1357,7 @@ export default {
             let cfg = st.config;
             const created = createBatchGroup(cfg, pk.title);
             if (!created.ok) {
-              window.showToast?.(created.reason || "自訂題庫已達 10 組上限，請先至個人資料整理題庫！", "warn");
+              window.showToast?.(created.reason || "自訂題庫已達 20 組上限，請先至個人資料整理題庫！", "warn");
               return;
             }
             cfg = created.config;

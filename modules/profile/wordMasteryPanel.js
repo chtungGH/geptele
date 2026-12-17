@@ -123,18 +123,18 @@ export function renderWordMasterySection(container, state) {
 
         <div class="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-center">
           <div class="flex items-center gap-1.5 bg-paperDark p-1 rounded-xl border border-[#CFD9E7]">
-            <button type="button" id="wm-mode-custom" class="px-3.5 py-2 rounded-lg text-xs font-black transition cursor-pointer ${
+            <button type="button" id="wm-mode-custom" title="管理最多 ${MAX_BATCH_GROUPS} 組自訂個人題庫（適合學校段考或個別單字特訓）" class="px-3.5 py-2 rounded-lg text-xs font-black transition cursor-pointer ${
               panelUI.mode === "custom" ? "bg-indigoInk text-white shadow-sm" : "text-mutedText hover:text-indigoInk"
             }">
               📝 自訂題庫 (${cfg.batches.length}/${MAX_BATCH_GROUPS})
             </button>
-            <button type="button" id="wm-mode-system" class="px-3.5 py-2 rounded-lg text-xs font-black transition cursor-pointer ${
+            <button type="button" id="wm-mode-system" title="檢視全系統 GEPT 初級完整單字庫與熟練進度" class="px-3.5 py-2 rounded-lg text-xs font-black transition cursor-pointer ${
               panelUI.mode === "system" ? "bg-indigoInk text-white shadow-sm" : "text-mutedText hover:text-indigoInk"
             }">
               📚 全系統題庫 (${words.length || "載入中"})
             </button>
           </div>
-          <button type="button" id="wm-open-wrongbook-btn" class="px-3.5 py-2 rounded-xl bg-cinnabar hover:bg-cinnabarHover text-white text-xs font-black shadow-sm cursor-pointer btn-storybook">
+          <button type="button" id="wm-open-wrongbook-btn" title="開啟個人錯題本，檢視答錯紀錄或列印復習單" class="px-3.5 py-2 rounded-xl bg-cinnabar hover:bg-cinnabarHover text-white text-xs font-black shadow-sm cursor-pointer btn-storybook">
             <i class="fa-solid fa-bookmark mr-1"></i>開啟我的錯題本 / 列印
           </button>
         </div>
@@ -194,7 +194,7 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
           ${cfg.batches.map((b) => {
             const active = b.id === activeBatch.id;
             return `
-              <button type="button" data-select-batch="${escapeHtml(b.id)}" class="wm-batch-tab px-3 py-1.5 rounded-xl text-xs font-black border transition cursor-pointer ${
+              <button type="button" data-select-batch="${escapeHtml(b.id)}" title="點擊切換檢視或管理「${escapeHtml(b.name)}」" class="wm-batch-tab px-2.5 py-1 rounded-xl text-xs font-black border transition cursor-pointer ${
                 active
                   ? "bg-cinnabar text-white border-cinnabar shadow-sm"
                   : "bg-paper hover:bg-paperDark text-indigoInk border-[#CFD9E7]"
@@ -205,7 +205,7 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
           }).join("")}
         </div>
         ${cfg.batches.length < MAX_BATCH_GROUPS ? `
-          <button type="button" id="wm-create-batch-btn" class="px-3 py-1.5 rounded-xl bg-jade hover:bg-emerald-700 text-white text-xs font-black shadow-sm cursor-pointer">
+          <button type="button" id="wm-create-batch-btn" title="建立一組新的自訂題庫（例如：段考 Unit 1~3）" class="px-3 py-1.5 rounded-xl bg-jade hover:bg-emerald-700 text-white text-xs font-black shadow-sm cursor-pointer">
             <i class="fa-solid fa-plus mr-1"></i>新增自訂題庫
           </button>
         ` : `<span class="text-[11px] font-bold text-mutedText">已達 ${MAX_BATCH_GROUPS} 組上限</span>`}
@@ -216,31 +216,31 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
         <div class="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-[#E9EFF6]">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="font-serif font-black text-base text-indigoInk">📝 ${escapeHtml(activeBatch.name)}</span>
-            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white border border-[#CFD9E7] text-indigoInk font-mono">
+            <span title="目前本題庫收錄的單字數與上限" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white border border-[#CFD9E7] text-indigoInk font-mono">
               收錄 ${activeBatch.ids.length} / ${MAX_ITEMS_PER_BATCH} 字
             </span>
-            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 border border-emerald-200 text-jade font-mono">
+            <span title="累計答對已達標並確認移入熟練庫的字數（測驗時不再出題）" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 border border-emerald-200 text-jade font-mono">
               已熟練 ${summary.masteredBankCount} 字
             </span>
             ${summary.readyCount > 0 ? `
-              <button type="button" id="wm-custom-commit-ready" class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 cursor-pointer">
+              <button type="button" id="wm-custom-commit-ready" title="將已達本題庫答對門檻的單字一次納入熟練庫（納入後測驗將不再出現）" class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 cursor-pointer">
                 <i class="fa-solid fa-check-double mr-1"></i>確認納入 ${summary.readyCount} 個達標字
               </button>
             ` : ""}
           </div>
 
           <div class="flex flex-wrap items-center gap-1.5 text-xs">
-            <button type="button" id="wm-rename-batch-btn" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-paperDark text-indigoInk font-bold border border-[#CFD9E7] cursor-pointer">
+            <button type="button" id="wm-rename-batch-btn" title="修改目前這個自訂題庫的名稱" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-paperDark text-indigoInk font-bold border border-[#CFD9E7] cursor-pointer">
               <i class="fa-solid fa-pen mr-1"></i>改名
             </button>
-            <button type="button" id="wm-print-custom-btn" class="px-2.5 py-1.5 rounded-lg bg-jade hover:bg-emerald-700 text-white font-bold cursor-pointer">
+            <button type="button" id="wm-print-custom-btn" title="將目前自訂題庫的單字整理成 A4 雙欄清單列印" class="px-2.5 py-1.5 rounded-lg bg-jade hover:bg-emerald-700 text-white font-bold cursor-pointer">
               <i class="fa-solid fa-print mr-1"></i>印 A4 清單
             </button>
-            <button type="button" id="wm-reset-custom-btn" class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold border border-amber-200 cursor-pointer">
+            <button type="button" id="wm-reset-custom-btn" title="將本題庫的答對次數與熟練紀錄歸零重考（不刪除題庫內的單字，也不影響其他題庫）" class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold border border-amber-200 cursor-pointer">
               <i class="fa-solid fa-rotate-left mr-1"></i>重置進度
             </button>
             ${!isDefault ? `
-              <button type="button" id="wm-delete-batch-btn" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-cinnabar font-bold border border-rose-200 cursor-pointer">
+              <button type="button" id="wm-delete-batch-btn" title="永久刪除這個自訂題庫分組與其熟練紀錄" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-cinnabar font-bold border border-rose-200 cursor-pointer">
                 <i class="fa-solid fa-trash mr-1"></i>刪除
               </button>
             ` : ""}
@@ -249,7 +249,7 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
 
         <!-- 獨立門檻 ＋ 補題模式設定 -->
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          <div class="flex items-center justify-between gap-2 p-3 rounded-xl bg-white border border-[#D8E0EB]">
+          <div title="設定本題庫單字累計答對幾次後即達到熟練標準" class="flex items-center justify-between gap-2 p-3 rounded-xl bg-white border border-[#D8E0EB]">
             <span class="font-bold text-indigoInk">本庫熟練門檻</span>
             <label class="flex items-center gap-1.5 font-bold text-inkText">
               <span>答對</span>
@@ -260,7 +260,7 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
             </label>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-white border border-[#D8E0EB]">
+          <div title="勾選後，當庫內單字移入熟練庫時，系統會自動從 GEPT 全系統題庫隨機補進新字以維持設定字數；取消勾選則純保留您手動挑選的範圍" class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-white border border-[#D8E0EB]">
             <label class="flex items-center gap-2 font-bold text-indigoInk cursor-pointer">
               <input type="checkbox" id="wm-custom-autorefill" ${activeBatch.autoRefill ? "checked" : ""} class="w-4 h-4 accent-cinnabar" />
               <span>自動從全系統題庫補滿</span>
@@ -288,7 +288,7 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
                 class="w-full pl-9 pr-3 py-2.5 rounded-xl bg-white border border-[#CFD9E7] text-xs sm:text-sm text-inkText focus:outline-none focus:border-indigoInk"
               />
             </div>
-            <button type="button" id="wm-toggle-bulk-btn" class="px-4 py-2.5 rounded-xl bg-indigoInk hover:bg-indigoLight text-white text-xs font-black shrink-0 cursor-pointer">
+            <button type="button" id="wm-toggle-bulk-btn" title="開啟或收合批次貼上視窗，一次貼上多筆單字進行預覽與匯入" class="px-4 py-2.5 rounded-xl bg-indigoInk hover:bg-indigoLight text-white text-xs font-black shrink-0 cursor-pointer">
               <i class="fa-solid fa-paste mr-1"></i>${panelUI.bulkOpen ? "收合批次貼上" : "批次貼上單字匯入"}
             </button>
           </div>
@@ -353,7 +353,7 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
               >${escapeHtml(panelUI.bulkText)}</textarea>
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-[11px] text-mutedText">支援換行／逗號／空格／編號，先比對預覽再決定要匯入哪些字</span>
-                <button type="button" id="wm-bulk-preview-btn" class="px-4 py-2 rounded-xl bg-indigoInk hover:bg-indigoLight text-white text-xs font-black shadow-sm cursor-pointer">
+                <button type="button" id="wm-bulk-preview-btn" title="先解析並比對輸入的單字（自動去除句點與對應動詞三態原形），只會產生預覽清單，不會直接寫入題庫" class="px-4 py-2 rounded-xl bg-indigoInk hover:bg-indigoLight text-white text-xs font-black shadow-sm cursor-pointer">
                   <i class="fa-solid fa-magnifying-glass-chart mr-1"></i>1. 比對預覽清單
                 </button>
               </div>
@@ -367,9 +367,10 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
                         預覽結果：共比對到 <span class="text-jade">${pv.items.length}</span> 字（可勾選／刪除／編輯中文）
                       </div>
                       <div class="flex flex-wrap items-center gap-1.5">
-                        <button type="button" id="wm-pv-sel-all" class="px-2.5 py-1 rounded-lg bg-paper border border-[#CFD9E7] text-[11px] font-bold text-indigoInk cursor-pointer">全選可匯入</button>
-                        <button type="button" id="wm-pv-clear" class="px-2.5 py-1 rounded-lg bg-paper border border-[#CFD9E7] text-[11px] font-bold text-mutedText cursor-pointer">取消預覽</button>
-                        <button type="button" id="wm-bulk-confirm-btn" ${pvCheckedCount === 0 ? "disabled" : ""} class="px-3.5 py-1.5 rounded-lg bg-cinnabar hover:bg-cinnabarHover text-white text-xs font-black shadow-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                        <button type="button" id="wm-pv-sel-all" title="勾選預覽清單中所有尚未加入題庫的單字" class="px-2.5 py-1 rounded-lg bg-paper hover:bg-paperDark border border-[#CFD9E7] text-[11px] font-bold text-indigoInk cursor-pointer">全選可匯入</button>
+                        <button type="button" id="wm-pv-unsel-all" title="取消勾選預覽清單中的所有單字" class="px-2.5 py-1 rounded-lg bg-paper hover:bg-paperDark border border-[#CFD9E7] text-[11px] font-bold text-indigoInk cursor-pointer">全不選</button>
+                        <button type="button" id="wm-pv-clear" title="關閉並清空目前的預覽結果" class="px-2.5 py-1 rounded-lg bg-paper hover:bg-paperDark border border-[#CFD9E7] text-[11px] font-bold text-mutedText cursor-pointer">取消預覽</button>
+                        <button type="button" id="wm-bulk-confirm-btn" title="將上面有打勾的單字正式匯入目前自訂題庫" ${pvCheckedCount === 0 ? "disabled" : ""} class="px-3.5 py-1.5 rounded-lg bg-cinnabar hover:bg-cinnabarHover text-white text-xs font-black shadow-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
                           <i class="fa-solid fa-check mr-1"></i>2. 確認匯入已勾選 (${pvCheckedCount})
                         </button>
                       </div>
@@ -447,18 +448,23 @@ function buildCustomReservoirHtml(cfg, activeBatch, customWords, customMap, summ
             <div class="space-y-2.5">
               <!-- 批次勾選與一次動作工具列 -->
               <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-paper border border-[#D8E0EB]">
-                <label class="inline-flex items-center gap-2 text-xs font-black text-indigoInk cursor-pointer select-none">
-                  <input type="checkbox" id="wm-custom-select-all" ${allChecked ? "checked" : ""} class="w-4 h-4 accent-indigoInk rounded cursor-pointer" />
-                  <span>全選（已勾選 <span id="wm-custom-selected-count" class="font-mono text-cinnabar">${checkedCount}</span> / ${customWords.length} 字）</span>
-                </label>
+                <div class="flex flex-wrap items-center gap-2">
+                  <label title="一次全選或全不選本題庫中的所有單字" class="inline-flex items-center gap-2 text-xs font-black text-indigoInk cursor-pointer select-none">
+                    <input type="checkbox" id="wm-custom-select-all" ${allChecked ? "checked" : ""} class="w-4 h-4 accent-indigoInk rounded cursor-pointer" />
+                    <span>全選（已勾選 <span id="wm-custom-selected-count" class="font-mono text-cinnabar">${checkedCount}</span> / ${customWords.length} 字）</span>
+                  </label>
+                  <button type="button" id="wm-custom-unselect-all" title="取消勾選所有已選單字" ${checkedCount === 0 ? "disabled" : ""} class="px-2 py-1 rounded-lg text-[11px] font-bold bg-white hover:bg-paperDark text-mutedText border border-[#CFD9E7] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                    全不選
+                  </button>
+                </div>
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <button type="button" id="wm-custom-bulk-master" ${checkedCount === 0 ? "disabled" : ""} class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-emerald-50 hover:bg-emerald-100 text-jade border border-emerald-300 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                  <button type="button" id="wm-custom-bulk-master" title="將已勾選的單字一次標記為熟練（之後測驗將不再出現）" ${checkedCount === 0 ? "disabled" : ""} class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-emerald-50 hover:bg-emerald-100 text-jade border border-emerald-300 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
                     <i class="fa-solid fa-check-double mr-1"></i>批次設熟練
                   </button>
-                  <button type="button" id="wm-custom-bulk-unmaster" ${checkedCount === 0 ? "disabled" : ""} class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-white hover:bg-paperDark text-indigoInk border border-[#CFD9E7] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                  <button type="button" id="wm-custom-bulk-unmaster" title="將已勾選的熟練單字移回未熟練狀態，重新參與出題" ${checkedCount === 0 ? "disabled" : ""} class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-white hover:bg-paperDark text-indigoInk border border-[#CFD9E7] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
                     <i class="fa-solid fa-rotate-left mr-1"></i>批次移回重考
                   </button>
-                  <button type="button" id="wm-custom-bulk-remove" ${checkedCount === 0 ? "disabled" : ""} class="px-3 py-1.5 rounded-lg text-[11px] font-black bg-cinnabar hover:bg-cinnabarHover text-white shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                  <button type="button" id="wm-custom-bulk-remove" title="將已勾選的單字一次從這個自訂題庫中移除" ${checkedCount === 0 ? "disabled" : ""} class="px-3 py-1.5 rounded-lg text-[11px] font-black bg-cinnabar hover:bg-cinnabarHover text-white shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
                     <i class="fa-solid fa-trash-can mr-1"></i>移出已勾選 (${checkedCount})
                   </button>
                 </div>
@@ -543,7 +549,7 @@ function buildSystemReservoirHtml(cfg, words, sysMap, summary, thresholdOpts) {
         </div>
 
         <div class="flex flex-wrap items-center gap-2 text-xs">
-          <label class="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-xl border border-[#CFD9E7] font-bold text-indigoInk">
+          <label title="設定全系統題庫每個單字需累計答對幾次才達熟練標準" class="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-xl border border-[#CFD9E7] font-bold text-indigoInk">
             <span>門檻</span>
             <select id="wm-sys-threshold" class="bg-paper border border-[#CFD9E7] rounded-lg px-2 py-0.5 font-black text-cinnabar cursor-pointer">
               ${thresholdOpts.map((n) => `<option value="${n}" ${n === cfg.systemThreshold ? "selected" : ""}>${n}</option>`).join("")}
@@ -551,14 +557,14 @@ function buildSystemReservoirHtml(cfg, words, sysMap, summary, thresholdOpts) {
             <span>次</span>
           </label>
           ${summary.readyCount > 0 ? `
-            <button type="button" id="wm-sys-commit-ready" class="px-3 py-1.5 rounded-xl bg-jade hover:bg-emerald-700 text-white font-black cursor-pointer">
+            <button type="button" id="wm-sys-commit-ready" title="將已達熟練門檻的單字一次納入熟練庫（測驗時不再出現）" class="px-3 py-1.5 rounded-xl bg-jade hover:bg-emerald-700 text-white font-black cursor-pointer">
               納入 ${summary.readyCount} 個達標字
             </button>
           ` : ""}
-          <button type="button" id="wm-print-sys-btn" class="px-3 py-1.5 rounded-xl bg-white hover:bg-paperDark text-indigoInk font-bold border border-[#CFD9E7] cursor-pointer">
+          <button type="button" id="wm-print-sys-btn" title="列印目前篩選條件下的 GEPT 單字清單（A4 格式）" class="px-3 py-1.5 rounded-xl bg-white hover:bg-paperDark text-indigoInk font-bold border border-[#CFD9E7] cursor-pointer">
             <i class="fa-solid fa-print mr-1"></i>印篩選清單
           </button>
-          <button type="button" id="wm-reset-sys-btn" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold border border-amber-200 cursor-pointer">
+          <button type="button" id="wm-reset-sys-btn" title="將全系統題庫的熟練次數與熟練庫全部歸零重考（不影響自訂題庫）" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold border border-amber-200 cursor-pointer">
             <i class="fa-solid fa-rotate-left mr-1"></i>重置全系統題庫
           </button>
         </div>
@@ -1077,6 +1083,12 @@ export function bindWordMasterySection(container, state, ctx) {
     rerender();
   });
 
+  container.querySelector("#wm-pv-unsel-all")?.addEventListener("click", () => {
+    if (!panelUI.bulkPreview) return;
+    panelUI.bulkPreview.items.forEach((x) => { x.checked = false; });
+    rerender();
+  });
+
   container.querySelector("#wm-pv-clear")?.addEventListener("click", () => {
     panelUI.bulkPreview = null;
     rerender();
@@ -1151,6 +1163,8 @@ export function bindWordMasterySection(container, state, ctx) {
     if (mBtn) mBtn.disabled = count === 0;
     const uBtn = container.querySelector("#wm-custom-bulk-unmaster");
     if (uBtn) uBtn.disabled = count === 0;
+    const unselBtn = container.querySelector("#wm-custom-unselect-all");
+    if (unselBtn) unselBtn.disabled = count === 0;
   };
 
   container.querySelectorAll(".wm-batch-word-chk").forEach((chk) => {
@@ -1202,6 +1216,22 @@ export function bindWordMasterySection(container, state, ctx) {
           card.classList.toggle("ring-cinnabar/30", checked);
           card.classList.toggle("bg-white", !checked);
           card.classList.toggle("border-[#D8E0EB]", !checked);
+        }
+      });
+      refreshBulkToolbarUI();
+    };
+  }
+
+  const unselectAllBtn = container.querySelector("#wm-custom-unselect-all");
+  if (unselectAllBtn) {
+    unselectAllBtn.onclick = () => {
+      panelUI.selectedBatchWordIds.clear();
+      container.querySelectorAll(".wm-batch-word-chk").forEach((chk) => {
+        chk.checked = false;
+        const card = chk.closest(".wm-batch-word-card");
+        if (card) {
+          card.classList.remove("bg-rose-50/50", "border-cinnabar", "ring-1", "ring-cinnabar/30");
+          card.classList.add("bg-white", "border-[#D8E0EB]");
         }
       });
       refreshBulkToolbarUI();
