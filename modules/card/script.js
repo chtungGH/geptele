@@ -152,7 +152,7 @@ export default {
               GEPT 季期典藏卡牌圖鑑
             </h1>
             <p class="ui-desc text-mutedText mt-1.5 max-w-xl leading-relaxed">
-              每季開放當季主題混池與節慶限定卡池；每系列集滿前 12 張即解鎖第 13 張終極隱藏卡（5× 機率・抽過不重複・不可交換）！
+              每季開放當季主題混池與節慶限定卡池，累積練習點數就能收集全系列原創典藏卡，集滿單一系列更有神秘典藏卡現身！
             </p>
             <div class="flex flex-wrap items-center gap-2.5 mt-4">
               <div class="flex items-center bg-white/95 px-3.5 py-2 rounded-full border border-[#CFD9E7] shadow-sm text-xs font-black text-indigoInk">
@@ -210,7 +210,10 @@ export default {
             </div>
           </div>
 
-          <!-- 卡片網格：手機 2 張、桌機 4 張一列 -->
+          <!-- 👑 神秘隱藏卡專屬置中舞台（集滿前 12 張才現身於最上面正中間，抽中前呈翻面狀態） -->
+          <div id="card-secret-showcase" class="hidden flex flex-col items-center justify-center py-2 border-b border-[#E9EFF6]"></div>
+
+          <!-- 一般卡網格：12 張整齊排列（手機 2 張、桌機 4 張一列） -->
           <div id="card-grid-container" class="grid grid-cols-2 md:grid-cols-4 gap-3.5 sm:gap-4 pt-1">
             <p class="text-mutedText text-center col-span-full py-8 font-bold">正在載入卡牌資料...</p>
           </div>
@@ -240,10 +243,11 @@ export default {
           <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
             <span id="gacha-flip-counter" class="text-xs font-bold text-slate-400"></span>
             <div class="flex items-center gap-2">
-              <button id="gacha-flip-all-btn" class="hidden px-4 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 font-black text-xs rounded-xl transition cursor-pointer">
-                ✨ 全部翻開
+              <button id="gacha-flip-all-btn" type="button" class="hidden whitespace-nowrap inline-flex items-center gap-1.5 px-4 py-2 rounded-xl font-black text-xs transition cursor-pointer hover:brightness-110" style="background-color:#1e293b; color:#fde68a; border:1px solid rgba(251,191,36,0.55);">
+                <i class="fa-solid fa-wand-magic-sparkles" style="color:#fde68a;"></i>
+                <span style="color:#fde68a;">全部翻開</span>
               </button>
-              <button id="gacha-finish-btn" class="px-6 py-2.5 bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-xs rounded-xl transition cursor-pointer disabled:cursor-not-allowed" disabled>
+              <button id="gacha-finish-btn" type="button" class="whitespace-nowrap px-6 py-2.5 bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-xs rounded-xl transition cursor-pointer disabled:cursor-not-allowed" disabled>
                 完成並收入圖鑑
               </button>
             </div>
@@ -335,6 +339,7 @@ export default {
     const seriesDescEl = container.querySelector("#card-series-desc");
     const collectionProgressEl = container.querySelector("#card-collection-progress");
     const secretProgressEl = container.querySelector("#card-secret-progress");
+    const secretShowcaseEl = container.querySelector("#card-secret-showcase");
     const gridContainer = container.querySelector("#card-grid-container");
 
     // 抽卡舞台 Modal DOM
@@ -573,10 +578,10 @@ export default {
 
       const secretBannerHtml = unlockedSecretCount > 0
         ? `<div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-black">
-             🔓 已解鎖 ${unlockedSecretCount} 張隱藏卡進本池（${secretWeight}× 權重・抽過不重複）：${escapeHtml(weighted.unlockedSecretCards.map((c) => c.name).join("、"))}
+             ✨ 神秘典藏卡已現身：${escapeHtml(weighted.unlockedSecretCards.map((c) => c.category).join("、"))}
            </div>`
         : `<div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-xs font-bold">
-             🔒 任一系列集滿前 ${unlockNeed} 張一般卡，即自動解鎖該系列第 13 張隱藏卡（${secretWeight}× 機率）
+             ✨ 集滿任一系列 ${unlockNeed} 張卡牌，即可喚醒該系列的神秘典藏卡
            </div>`;
 
       poolActivePanel.className = isEvent
@@ -601,8 +606,8 @@ export default {
             <p class="text-xs text-mutedText font-medium leading-relaxed">
               ${
                 isEvent
-                  ? `${escapeHtml(activeEventObj.description || "限時節慶專屬系列")}（100% 只抽本系列，共 ${regularPoolSize} 張一般卡＋隱藏卡彩蛋）`
-                  : `本季收錄 <strong>${targetNames.length} 套系列</strong>（共 ${regularPoolSize} 張一般卡混池）：${escapeHtml(targetNames.join("、"))}`
+                  ? `${escapeHtml(activeEventObj.description || "限時節慶專屬系列")}（限時獨立卡池，專屬收集本系列卡牌）`
+                  : `本季收錄 <strong>${targetNames.length} 套系列</strong>（${escapeHtml(targetNames.join("、"))}）`
               }
             </p>
             <div>${secretBannerHtml}</div>
@@ -613,7 +618,7 @@ export default {
               🎴 單抽 1 張（${actualSingleCost} 點）
             </button>
             <button id="btn-draw-pack" type="button" class="px-5 py-2.5 rounded-xl ${isEvent ? "bg-cinnabar hover:bg-cinnabarHover" : "bg-indigoInk hover:bg-indigoLight"} text-white font-black text-xs sm:text-sm transition cursor-pointer shadow btn-storybook">
-              🎁 抽 1 包 ${packSize} 張（${packCost} 點・不重複）
+              🎁 抽 1 包 ${packSize} 張（${packCost} 點）
             </button>
           </div>
         </div>
@@ -657,18 +662,28 @@ export default {
         const badgeText = prog.isCompleted
           ? `👑 ${prog.totalOwned}/${prog.totalCards}`
           : prog.secretUnlocked
-            ? `🔓 ${prog.ownedRegular}/${prog.regularTotal}`
+            ? `✨ ${prog.ownedRegular}/${prog.regularTotal}`
             : `${prog.ownedRegular}/${prog.regularTotal}`;
 
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = isActive
-          ? `px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer shadow-sm ${isEv ? "bg-cinnabar text-white" : "bg-indigoInk text-white"}`
-          : `px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
-              isEv
-                ? "bg-rose-50 border-rose-300 text-cinnabar hover:bg-rose-100"
-                : "bg-white border-[#CFD9E7] text-indigoInk hover:bg-paperDark"
-            }`;
+        if (prog.isCompleted) {
+          btn.className = isActive
+            ? "px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer shadow-md border border-amber-700 text-white bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 ring-2 ring-amber-300"
+            : "px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer shadow-sm border border-amber-500 text-amber-950 bg-gradient-to-r from-amber-200 via-yellow-100 to-amber-200 hover:brightness-95";
+        } else if (prog.secretUnlocked) {
+          btn.className = isActive
+            ? "px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer shadow-sm border border-amber-600 bg-amber-500 text-white"
+            : "px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100";
+        } else {
+          btn.className = isActive
+            ? `px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer shadow-sm ${isEv ? "bg-cinnabar text-white" : "bg-indigoInk text-white"}`
+            : `px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                isEv
+                  ? "bg-rose-50 border-rose-300 text-cinnabar hover:bg-rose-100"
+                  : "bg-white border-[#CFD9E7] text-indigoInk hover:bg-paperDark"
+              }`;
+        }
         btn.textContent = `${isEv ? "🎄 " : ""}${series.category} (${badgeText})`;
         btn.onclick = () => {
           activeSeriesCategory = series.category;
@@ -733,92 +748,122 @@ export default {
         seriesStatusBadge.textContent = "🏛️ 休季典藏（暫停抽卡・一般卡仍可交換）";
       }
 
-      collectionProgressEl.textContent = `一般卡 ${prog.ownedRegular} / ${prog.regularTotal}`;
-      if (prog.secretTotal === 0) {
+      collectionProgressEl.textContent = `已收集 ${prog.ownedRegular} / ${prog.regularTotal}`;
+      if (prog.secretTotal === 0 || (!prog.secretUnlocked && !prog.allSecretOwned)) {
         secretProgressEl.classList.add("hidden");
       } else {
         secretProgressEl.classList.remove("hidden");
         if (prog.allSecretOwned) {
-          secretProgressEl.className = "text-xs font-black text-amber-950 bg-amber-200 px-3 py-1 rounded-full border border-amber-400";
-          secretProgressEl.textContent = "👑 隱藏卡已典藏（不可交換）";
-        } else if (prog.secretUnlocked) {
-          secretProgressEl.className = "text-xs font-black text-emerald-900 bg-emerald-100 px-3 py-1 rounded-full border border-emerald-300";
-          secretProgressEl.textContent = `🔓 隱藏卡已解鎖（${getRuleNum("secret_card_weight", 5)}× 機率抽卡中）`;
+          secretProgressEl.className = "text-xs font-black text-amber-950 bg-gradient-to-r from-amber-200 via-yellow-100 to-amber-200 px-3 py-1 rounded-full border border-amber-400 shadow-sm";
+          secretProgressEl.textContent = "👑 全系列制霸・神秘典藏已收錄";
         } else {
-          secretProgressEl.className = "text-xs font-black text-amber-800 bg-amber-50 px-3 py-1 rounded-full border border-amber-300";
-          secretProgressEl.textContent = `🔒 隱藏卡鎖定（需集滿 ${prog.requiredToUnlock} 張一般卡）`;
+          secretProgressEl.className = "text-xs font-black text-amber-900 bg-amber-50 px-3 py-1 rounded-full border border-amber-400";
+          secretProgressEl.textContent = "✨ 神秘典藏卡已現身";
         }
       }
 
       const cardBackUrl = series.cardBackUrl || DEFAULT_CARD_BACK_URL;
 
-      // 依序渲染 12 張一般卡 + 第 13 張隱藏卡（壓軸金框！）
-      series.cards.forEach((card) => {
+      // 1. 神秘隱藏卡專屬置中舞台：未滿 12 張原本完全不出現；滿 12 張才出現在最上面正中間（翻面），抽中後顯示正圖！
+      secretShowcaseEl.innerHTML = "";
+      const showSecretStage = series.secretCards.length > 0 && (prog.secretUnlocked || prog.allSecretOwned);
+      if (showSecretStage) {
+        secretShowcaseEl.classList.remove("hidden");
+        const showcaseRow = document.createElement("div");
+        showcaseRow.className = "flex flex-wrap items-center justify-center gap-4 w-full";
+
+        series.secretCards.forEach((sc) => {
+          const count = Math.floor(Number(userCards[sc.id] || 0));
+          const isOwned = count > 0;
+          const fastSrc = getFastImageSrc(sc.imageUrl);
+
+          const scWrap = document.createElement("div");
+          scWrap.className = `w-44 sm:w-52 rounded-2xl overflow-hidden flex flex-col border-2 transition-all cursor-pointer secret-gold-glow ${
+            isOwned
+              ? "border-amber-400 bg-gradient-to-b from-amber-50 to-white hover:-translate-y-1"
+              : "border-amber-400 bg-gradient-to-b from-slate-900 to-amber-950 hover:-translate-y-0.5"
+          }`;
+
+          scWrap.innerHTML = `
+            <div class="w-full aspect-[3/4] relative overflow-hidden flex items-center justify-center bg-slate-950">
+              ${
+                isOwned
+                  ? `<img src="${escapeHtml(fastSrc)}" alt="${escapeHtml(sc.name)}" loading="lazy" class="w-full h-full object-cover" />`
+                  : `<div class="w-full h-full relative flex items-center justify-center">
+                       <img src="${escapeHtml(getFastImageSrc(cardBackUrl))}" alt="神秘典藏卡背" loading="lazy" class="w-full h-full object-cover opacity-80" />
+                       <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-amber-950/35 to-amber-500/15 flex flex-col items-center justify-end p-3 text-center">
+                         <span class="text-2xl mb-1">✨</span>
+                         <span class="text-[11px] font-black text-amber-200 drop-shadow">神秘典藏卡已現身</span>
+                         <span class="text-[10px] font-bold text-slate-200 mt-0.5">抽中即可揭開真身</span>
+                       </div>
+                     </div>`
+              }
+              <div class="absolute top-2 left-2">
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black shadow ${
+                  isOwned ? "bg-amber-400 text-amber-950" : "bg-amber-500/90 text-slate-950"
+                }">${isOwned ? "👑 神秘典藏" : "✨ 神秘卡"}</span>
+              </div>
+              ${isOwned ? `<span class="absolute top-2 right-2 px-2 py-0.5 bg-amber-500 text-slate-950 rounded-full text-[11px] font-black shadow">×${count}</span>` : ""}
+            </div>
+            <div class="p-2.5 text-center ${isOwned ? "bg-gradient-to-r from-amber-50 via-yellow-50 to-amber-50" : "bg-slate-900"}">
+              <div class="font-mono text-[10px] font-bold ${isOwned ? "text-amber-700" : "text-amber-300/80"}">${escapeHtml(sc.id)}</div>
+              <h4 class="font-black text-xs sm:text-sm truncate mt-0.5 ${isOwned ? "text-amber-950" : "text-amber-200"}">
+                ${isOwned ? escapeHtml(sc.name) : "？？？神秘典藏卡"}
+              </h4>
+            </div>
+          `;
+          scWrap.onclick = () => openCardDetailModal(sc, series, count, prog);
+          showcaseRow.appendChild(scWrap);
+        });
+
+        secretShowcaseEl.appendChild(showcaseRow);
+      } else {
+        secretShowcaseEl.classList.add("hidden");
+      }
+
+      // 2. 下方網格只渲染前 12 張一般卡（整齊 4×3 排列）
+      series.regularCards.forEach((card) => {
         const count = Math.floor(Number(userCards[card.id] || 0));
         const isOwned = count > 0;
-        const isSecret = Boolean(card.isSecret);
         const fastSrc = getFastImageSrc(card.imageUrl);
 
         const cardEl = document.createElement("div");
-        cardEl.className = isSecret
-          ? `rounded-2xl overflow-hidden flex flex-col border-2 transition-all cursor-pointer ${
-              isOwned
-                ? "border-amber-400 bg-gradient-to-b from-amber-50 to-white secret-gold-glow hover:-translate-y-1"
-                : prog.secretUnlocked
-                  ? "border-amber-400 bg-amber-50/70 hover:-translate-y-0.5"
-                  : "border-dashed border-amber-300 bg-slate-50 opacity-90"
-            }`
-          : `rounded-2xl overflow-hidden flex flex-col border transition-all cursor-pointer ${
-              isOwned
-                ? "border-[#CFD9E7] bg-white hover:border-cinnabar hover:-translate-y-1 shadow-sm"
-                : "border-[#E3EAF3] bg-[#F7F9FC] opacity-80 hover:opacity-100"
-            }`;
-
-        const badgeHtml = isSecret
-          ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black ${
-              isOwned
-                ? "bg-amber-400 text-amber-950"
-                : prog.secretUnlocked
-                  ? "bg-emerald-500 text-white"
-                  : "bg-slate-700 text-amber-300"
-            }">${isOwned ? "👑 隱藏卡" : prog.secretUnlocked ? "🔓 已解鎖 5×" : "🔒 隱藏卡"}</span>`
-          : `<span class="text-[10px] font-mono font-bold text-mutedText">${String(card.indexInSeries).padStart(2, "0")}/${String(series.regularCards.length).padStart(2, "0")}</span>`;
+        cardEl.className = `rounded-2xl overflow-hidden flex flex-col border transition-all cursor-pointer ${
+          isOwned
+            ? "border-[#CFD9E7] bg-white hover:border-cinnabar hover:-translate-y-1 shadow-sm"
+            : "border-[#E3EAF3] bg-[#F7F9FC] opacity-80 hover:opacity-100"
+        }`;
 
         cardEl.innerHTML = `
-          <div class="w-full aspect-[3/4] relative overflow-hidden flex items-center justify-center ${isSecret && !isOwned ? "bg-gradient-to-br from-slate-900 via-indigo-950 to-amber-950" : "bg-slate-100"}">
+          <div class="w-full aspect-[3/4] relative overflow-hidden flex items-center justify-center bg-slate-100">
             ${
               isOwned
                 ? `<img src="${escapeHtml(fastSrc)}" alt="${escapeHtml(card.name)}" loading="lazy" class="w-full h-full object-cover" />`
-                : isSecret
-                  ? `<div class="text-center px-3 space-y-2">
-                       <div class="text-4xl">${prog.secretUnlocked ? "✨" : "🔒"}</div>
-                       <p class="text-[11px] font-black ${prog.secretUnlocked ? "text-amber-300" : "text-slate-300"} leading-snug">
-                         ${prog.secretUnlocked ? "終極隱藏卡已解鎖！<br>抽卡享 5× 機率" : `集滿 ${prog.requiredToUnlock} 張一般卡<br>解鎖第 13 張隱藏卡`}
-                       </p>
-                     </div>`
-                  : `<div class="w-full h-full relative flex items-center justify-center bg-slate-900">
-                       <img src="${escapeHtml(getFastImageSrc(cardBackUrl))}" alt="尚未獲得" loading="lazy" class="w-full h-full object-cover opacity-30 grayscale" />
-                       <div class="absolute inset-0 flex flex-col items-center justify-center gap-1">
-                         <span class="text-2xl opacity-80">🔒</span>
-                         <span class="text-[10px] font-black text-slate-200 bg-slate-900/75 px-2 py-0.5 rounded-full">尚未獲得</span>
-                       </div>
-                     </div>`
+                : `<div class="w-full h-full relative flex items-center justify-center bg-slate-900">
+                     <img src="${escapeHtml(getFastImageSrc(cardBackUrl))}" alt="尚未獲得" loading="lazy" class="w-full h-full object-cover opacity-30 grayscale" />
+                     <div class="absolute inset-0 flex flex-col items-center justify-center gap-1">
+                       <span class="text-2xl opacity-80">🔒</span>
+                       <span class="text-[10px] font-black text-slate-200 bg-slate-900/75 px-2 py-0.5 rounded-full">尚未獲得</span>
+                     </div>
+                   </div>`
             }
             ${
               isOwned
-                ? `<span class="absolute top-2 right-2 px-2 py-0.5 ${isSecret ? "bg-amber-500 text-slate-950" : "bg-indigoInk/90 text-white"} rounded-full text-[11px] font-black shadow">×${count}</span>`
+                ? `<span class="absolute top-2 right-2 px-2 py-0.5 bg-indigoInk/90 text-white rounded-full text-[11px] font-black shadow">×${count}</span>`
                 : ""
             }
-            <div class="absolute top-2 left-2">${badgeHtml}</div>
+            <div class="absolute top-2 left-2">
+              <span class="text-[10px] font-mono font-bold text-slate-100 bg-slate-900/65 px-2 py-0.5 rounded-full">${String(card.indexInSeries).padStart(2, "0")}/${String(series.regularCards.length).padStart(2, "0")}</span>
+            </div>
           </div>
 
           <div class="p-2.5 sm:p-3 flex flex-col justify-between flex-grow">
             <div class="flex items-center justify-between gap-1">
-              <span class="font-mono text-[10px] font-bold ${isSecret ? "text-amber-700" : "text-mutedText"}">${escapeHtml(card.id)}</span>
-              ${isSecret ? `<span class="text-[10px] font-black text-rose-700">不可交換</span>` : count >= 2 ? `<span class="text-[10px] font-black text-amber-700">可換卡/換點</span>` : ""}
+              <span class="font-mono text-[10px] font-bold text-mutedText">${escapeHtml(card.id)}</span>
+              ${count >= 2 ? `<span class="text-[10px] font-black text-amber-700">可換卡/換點</span>` : ""}
             </div>
             <h4 class="font-black text-xs sm:text-sm truncate mt-0.5 ${isOwned ? "text-indigoInk" : "text-slate-400"}">
-              ${isOwned ? escapeHtml(card.name) : isSecret ? "？？？神秘隱藏卡" : escapeHtml(card.name)}
+              ${escapeHtml(card.name)}
             </h4>
           </div>
         `;
@@ -835,7 +880,7 @@ export default {
 
       modalCardId.textContent = `${card.id} · ${series.category}`;
       if (isSecret) {
-        modalCardBadge.textContent = isOwned ? "👑 終極隱藏卡・不可交換" : prog.secretUnlocked ? "🔓 隱藏卡已解鎖 (5×)" : "🔒 隱藏卡未解鎖";
+        modalCardBadge.textContent = isOwned ? "👑 神秘典藏卡" : "✨ 神秘典藏卡";
         modalCardBadge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-black border bg-amber-500/20 border-amber-400 text-amber-300";
       } else {
         modalCardBadge.textContent = `一般卡 #${String(card.indexInSeries).padStart(2, "0")}`;
@@ -854,14 +899,12 @@ export default {
         modalCardImg.classList.add("hidden");
         modalCardPlaceholder.classList.remove("hidden");
         modalCardCount.classList.add("hidden");
-        modalCardName.textContent = isSecret ? "？？？神秘隱藏卡" : card.name;
+        modalCardName.textContent = isSecret ? "？？？神秘典藏卡" : card.name;
         modalCardLockNote.textContent = isSecret
-          ? (prog.secretUnlocked
-              ? `已集滿前 ${prog.requiredToUnlock} 張！現在抽卡即享 ${getRuleNum("secret_card_weight", 5)}× 機率獲得本隱藏卡。`
-              : `集滿「${series.category}」前 ${prog.requiredToUnlock} 張一般卡（目前 ${prog.ownedRegular}/${prog.requiredToUnlock}）即可解鎖抽卡資格！`)
+          ? "已集滿本系列前 12 張！繼續抽卡就有機會揭開這張神秘典藏卡的真身。"
           : "尚未抽到此卡，累積測驗點數開卡包或向共學同學交換吧！";
         modalCardDesc.textContent = isSecret
-          ? "隱藏卡無法透過共學交換取得，唯有親收集滿前 12 張後抽卡方能典藏。"
+          ? "神秘典藏卡無法透過交換取得，唯有親收集滿系列前 12 張後抽卡方能典藏。"
           : (card.description || "尚未解鎖介紹。");
       }
 
@@ -984,10 +1027,10 @@ export default {
         gachaBagStage.classList.add("hidden");
         gachaCardsStage.classList.remove("hidden");
         gachaStageTitle.textContent = "✨ 點擊卡背揭曉你的新卡！";
-        gachaStageHint.textContent = isSingle ? "翻開後可點擊放大檢視詳情" : "依序翻開 3 張卡（保證包內不重複）";
+        gachaStageHint.textContent = isSingle ? "翻開後可點擊放大檢視詳情" : "依序翻開 3 張卡，翻開後可點擊放大檢視";
 
         let flippedCount = 0;
-        const flipTriggers = [];
+        const flipOnlyTriggers = [];
         gachaFlipCounter.textContent = `已翻開：0 / ${drawnCards.length}`;
         if (drawnCards.length > 1) gachaFlipAllBtn.classList.remove("hidden");
 
@@ -1030,22 +1073,27 @@ export default {
           const flipInner = slot.querySelector(".flip-inner");
           let hasFlipped = false;
 
-          const doFlip = () => {
+          const flipOnly = () => {
+            if (isCollecting || hasFlipped) return;
+            hasFlipped = true;
+            flipInner.classList.add("is-flipped");
+            flippedCount += 1;
+            gachaFlipCounter.textContent = `已翻開：${flippedCount} / ${drawnCards.length}`;
+            if (isSecret) window.SoundFX?.playVictory?.();
+            else window.SoundFX?.playTap?.();
+
+            if (flippedCount === drawnCards.length) {
+              gachaFinishBtn.disabled = false;
+              gachaFlipAllBtn.classList.add("hidden");
+              const hasSecret = drawnCards.some((c) => c.isSecret);
+              gachaStageTitle.textContent = hasSecret ? "👑 奇蹟降臨！抽到神秘典藏卡！" : "🎉 全部揭曉完成！";
+            }
+          };
+
+          const doClickCard = () => {
             if (isCollecting) return;
             if (!hasFlipped) {
-              hasFlipped = true;
-              flipInner.classList.add("is-flipped");
-              flippedCount += 1;
-              gachaFlipCounter.textContent = `已翻開：${flippedCount} / ${drawnCards.length}`;
-              if (isSecret) window.SoundFX?.playVictory?.();
-              else window.SoundFX?.playTap?.();
-
-              if (flippedCount === drawnCards.length) {
-                gachaFinishBtn.disabled = false;
-                gachaFlipAllBtn.classList.add("hidden");
-                const hasSecret = drawnCards.some((c) => c.isSecret);
-                gachaStageTitle.textContent = hasSecret ? "👑 奇蹟降臨！抽到終極隱藏卡！" : "🎉 全部揭曉完成！";
-              }
+              flipOnly();
             } else {
               const sObj = seriesList.find((s) => s.category === card.category) || { category: card.category, regularCards: [], secretCards: [] };
               const prog = getSeriesProgress(sObj, userCards, getRuleNum("secret_card_unlock_count", 12));
@@ -1053,13 +1101,13 @@ export default {
             }
           };
 
-          slot.querySelector(".flip-scene").onclick = doFlip;
-          flipTriggers.push(doFlip);
+          slot.querySelector(".flip-scene").onclick = doClickCard;
+          flipOnlyTriggers.push(flipOnly);
           gachaCardsStage.appendChild(slot);
         });
 
         gachaFlipAllBtn.onclick = () => {
-          flipTriggers.forEach((fn) => fn());
+          flipOnlyTriggers.forEach((fn) => fn());
         };
       }, 900);
 
@@ -1100,7 +1148,7 @@ export default {
     // ==================== ♻️ 多餘重複卡半價回收 ====================
     function renderRecycleModal() {
       const recyclePts = getRuleNum("card_recycle_points", 25);
-      recycleRuleNote.textContent = `每張多餘重複卡可半價換回 +${recyclePts} 點（自動保護每種至少保留 1 張，絕不誤賣；回收點數不佔每日上限）`;
+      recycleRuleNote.textContent = `每張多餘重複卡可半價換回 +${recyclePts} 點（每種卡牌自動保留至少 1 張）`;
       const { items } = computeExcessStats();
 
       recycleListContainer.innerHTML = "";
