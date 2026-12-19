@@ -391,6 +391,24 @@ export default {
       quizCountSetting = countSelect.value;
       persistPrefs();
 
+      const currentLibMeta = getCurrentLibMeta();
+      if (quizCountSetting === "infinite" && !currentLibMeta.isSystem) {
+        window.showToast?.("❤️ 三愛心無限闖關僅適用「全系統題庫」，自訂題庫請選擇 10 / 20 / 30 題練習！", "warn");
+        countSelect.value = "10";
+        quizCountSetting = "10";
+        persistPrefs();
+        return;
+      }
+
+      if (quizCountSetting === "infinite" && store?.getDailyQuotaStatus) {
+        const q = store.getDailyQuotaStatus();
+        if (q.remaining.heartsRuns <= 0) {
+          window.showToast?.(`❤️ 今日三愛心計分場次已達上限（${q.caps.heartsRuns}/${q.caps.heartsRuns} 場），本場為榮譽練習模式（不計點）！`, "info");
+        } else {
+          window.showToast?.(`❤️ 三愛心挑戰（今日第 ${q.used.heartsRuns + 1}/${q.caps.heartsRuns} 場計分・每滿 10 題 +10，單場封頂 ${store.getRule("streak_point_cap", 100)} 點）`, "info");
+        }
+      }
+
       if (quizCountSetting === "wrong") {
         const wrongWords = getWrongPoolWords(WORD_DATABASE, WRONG_BOOK, POOL_RECOGNITION, 10);
         if (wrongWords.length === 0) {
@@ -767,12 +785,24 @@ export default {
       if (sessionSettled) return 0;
       sessionSettled = true;
 
-      const fallbackPoints = store?.calcPracticePoints ? store.calcPracticePoints("vocabulary", score) : score * 5;
+      const isHeartsMode = quizCountSetting === "infinite";
+      const fallbackPoints = store?.calcPracticePoints
+        ? store.calcPracticePoints("vocabulary", score, { isHeartsMode })
+        : score * 5;
       let earnedPoints = fallbackPoints;
       try {
         if (typeof window.recordPracticeResult === "function") {
-          const res = await window.recordPracticeResult("vocabulary", { correctCount: score });
+          const res = await window.recordPracticeResult("vocabulary", { correctCount: score, isHeartsMode });
           if (res && typeof res.earnedPoints === "number") earnedPoints = res.earnedPoints;
+          if (res?.capped) {
+            if (res.capReason === "hearts_runs_limit") {
+              window.showToast?.("❤️ 今日三愛心計分場次（3 場）已用完，本場為榮譽練習不加點，明天 00:00 重置！", "info");
+            } else if (res.capReason === "daily_quiz_cap" || res.capReason === "daily_total_cap") {
+              window.showToast?.(`📊 今日測驗或全站點數已達上限（本次實得 +${earnedPoints} 點），明天 00:00 重置！`, "info");
+            } else if (res.capReason === "hearts_run_cap") {
+              window.showToast?.(`🏆 太強了！已達三愛心單場給點封頂（+${earnedPoints} 點）！`, "success");
+            }
+          }
         }
         const activeId = getActiveUserId();
         const latestProfile = store?.getState?.()?.profile;

@@ -252,23 +252,34 @@ export async function launchBoggleGame({
 
     if (!rewardGranted) {
       rewardGranted = true;
-      earnedPts = calcBoggleRewardPoints(totalScore, foundWords.length);
-      if (earnedPts > 0) {
+      const rawPts = calcBoggleRewardPoints(totalScore, foundWords.length);
+      earnedPts = rawPts;
+      if (rawPts > 0) {
         window.SoundFX?.playVictory?.();
         try {
-          if (store?.updateProfile) {
+          if (store?.awardPoints) {
+            const awardRes = await store.awardPoints("game", rawPts);
+            earnedPts = Number(awardRes?.earnedPoints ?? 0);
+            await store.updateProfile((p) => {
+              p.practiceStats = p.practiceStats || {};
+              p.practiceStats.totalCount = Number(p.practiceStats.totalCount || 0) + 1;
+            }, "game:boggle");
+            if (awardRes?.capped) {
+              window.showToast?.(`📊 今日單字遊戲點數已達上限（本局實得 +${earnedPts} pts），明天 00:00 重置！`, "info");
+            }
+          } else if (store?.updateProfile) {
             await store.updateProfile((p) => {
               p.points = Number(p.points || 0) + earnedPts;
               p.practiceStats = p.practiceStats || {};
               p.practiceStats.totalCount = Number(p.practiceStats.totalCount || 0) + 1;
             }, "game:boggle");
-            const uid = getActiveUserId();
-            const latestPts = store.getState()?.profile?.points;
-            if (uid && uid !== "GUEST" && uid !== "50TEST" && db && typeof latestPts === "number") {
-              await db.ref(`licenses/${uid}`).update({ coins: latestPts }).catch(() => {});
-            }
-            window.forceSyncHeaderFromStore?.();
           }
+          const uid = getActiveUserId();
+          const latestPts = store?.getState?.()?.profile?.points;
+          if (uid && uid !== "GUEST" && uid !== "50TEST" && db && typeof latestPts === "number") {
+            await db.ref(`licenses/${uid}`).update({ coins: latestPts }).catch(() => {});
+          }
+          window.forceSyncHeaderFromStore?.();
         } catch {}
       } else {
         window.SoundFX?.playTap?.();

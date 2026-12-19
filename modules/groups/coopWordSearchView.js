@@ -23,7 +23,7 @@ import {
   endCoopWordSearchRoom,
   claimCoopClearReward,
   buildCoopContributorRank
-} from "../../assets/js/groupCoopGamesStore.js?v=20261212c";
+} from "../../assets/js/groupCoopGamesStore.js?v=20261219a";
 
 function reconstructGrid(gridFlat, size) {
   const s = Number(size || 11);

@@ -3,7 +3,7 @@
 // 具備：.info/connected 連線燈、.info/serverTimeOffset 校時、transaction() 先搶先贏防重覆、onDisconnect() 在線偵測
 
 import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261212a";
-import { canUserManageGroups, pushGroupFeed } from "./groupStore.js?v=20261212c";
+import { canUserManageGroups, pushGroupFeed } from "./groupStore.js?v=20261219a";
 
 export const COOP_WS_REWARDS = { easy: 20, medium: 30, hard: 45 };
 export const COOP_CW_REWARDS = { easy: 20, medium: 30, hard: 45 };
@@ -368,7 +368,14 @@ export async function claimCoopClearReward(groupId, roomKey, rewardPts = 25, db 
   const tx = await claimRef.transaction((cur) => (cur ? undefined : true));
   if (!tx.committed) return { ok: false, reason: "ALREADY" };
 
-  if (window.UserStore) {
+  let actualPts = pts;
+  if (window.UserStore?.awardPoints) {
+    const res = await window.UserStore.awardPoints("coop", pts).catch(() => null);
+    if (res && typeof res.earnedPoints === "number") actualPts = res.earnedPoints;
+    if (typeof window.forceSyncHeaderFromStore === "function") {
+      window.forceSyncHeaderFromStore();
+    }
+  } else if (window.UserStore) {
     await window.UserStore.updateProfile((p) => {
       p.points = Number(p.points || 0) + pts;
     }).catch(() => {});
@@ -376,7 +383,7 @@ export async function claimCoopClearReward(groupId, roomKey, rewardPts = 25, db 
       window.forceSyncHeaderFromStore();
     }
   }
-  return { ok: true, pts };
+  return { ok: true, pts: actualPts };
 }
 
 export function buildCoopContributorRank(entriesMap = {}) {

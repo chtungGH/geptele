@@ -2,7 +2,7 @@
 // 老師／管理人專用：GEPT 共學小組學習成果匯出（Excel CSV 下載 ＋ A4 純單字錯題報表列印）
 
 import { escapeHtml } from "./firebaseConfig.js?v=20261212a";
-import { getTaipeiTodayKey, getTaipeiWeekKey, getTaipeiMonthKey } from "./groupStore.js?v=20261212c";
+import { getTaipeiTodayKey, getTaipeiWeekKey, getTaipeiMonthKey } from "./groupStore.js?v=20261219a";
 import { getWordText, getWordPos } from "./wordMastery.js?v=20261212a";
 
 function csvCell(val) {

@@ -15,7 +15,7 @@ import {
   lookupExternalWordSync,
   makeExternalIdKey
 } from "../../assets/js/externalDict.js?v=20261217a";
-import { normalizeCardImg } from "../../assets/js/groupTrade.js?v=20261212c";
+import { normalizeCardImg } from "../../assets/js/groupTrade.js?v=20261219a";
 import {
   BOGGLE_SIZES,
   buildBoggleDictionaryAsync,
@@ -36,7 +36,7 @@ import {
   claimCoopBoggleWord,
   finishCoopBoggleRoom,
   claimCoopMilestoneReward
-} from "../../assets/js/groupBoggleStore.js?v=20261212c";
+} from "../../assets/js/groupBoggleStore.js?v=20261219a";
 
 const DEFAULT_AVATAR = "./assets/img/oxford/mascot-corgi.jpg";
 

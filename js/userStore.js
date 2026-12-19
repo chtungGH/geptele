@@ -3,7 +3,7 @@ const UserStore = (() => {
   const ACTIVE_ID_KEY = 'boshen_active_user_id';
   const LEGACY_KEY = 'boshen_license_key';
   const PROFILE_PREFIX = 'boshen_profile_';
-  const RULES_CACHE_KEY = 'boshen_game_rules_cache';
+  const RULES_CACHE_KEY = 'boshen_game_rules_cache_v2';
   const THEME_KEY = 'boshen_active_theme';
   const FONT_SCALE_KEY = 'boshen_font_scale';
   const DEFAULT_THEME = 'academy';
@@ -19,11 +19,74 @@ const UserStore = (() => {
     reading_elem2_per_correct: 10,
     reading_elem3_per_correct: 15,
     daily_checkin_bonus: 10,
-    streak_point_cap: 200,
-    gacha_pack_cost: 30,
-    skin_tier1_cost: 100,
-    skin_tier2_cost: 200
+    streak_point_cap: 100,
+    hearts_per_correct: 5,
+    hearts_milestone_every: 10,
+    hearts_milestone_bonus: 10,
+    hearts_daily_max_runs: 3,
+    daily_quiz_point_cap: 150,
+    daily_game_point_cap: 60,
+    daily_coop_point_cap: 50,
+    daily_cheer_point_cap: 10,
+    daily_total_point_cap: 250,
+    gacha_single_cost: 50,
+    gacha_pack_cost: 140,
+    gacha_pack_size: 3,
+    card_recycle_points: 25,
+    secret_card_unlock_count: 12,
+    secret_card_weight: 5,
+    skin_tier1_cost: 300,
+    skin_tier2_cost: 500
   };
+
+  function getTaipeiDateKey(ts = Date.now()) {
+    return new Date(Number(ts) + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  }
+
+  function createEmptyDailyQuota(dateKey = getTaipeiDateKey()) {
+    return {
+      date: dateKey,
+      quiz: 0,
+      game: 0,
+      coop: 0,
+      cheer: 0,
+      checkin: 0,
+      total: 0,
+      heartsRuns: 0
+    };
+  }
+
+  function normalizeDailyQuota(rawQuota) {
+    const today = getTaipeiDateKey();
+    if (!rawQuota || typeof rawQuota !== 'object' || rawQuota.date !== today) {
+      return createEmptyDailyQuota(today);
+    }
+    return {
+      date: today,
+      quiz: Math.max(0, Number(rawQuota.quiz || 0)),
+      game: Math.max(0, Number(rawQuota.game || 0)),
+      coop: Math.max(0, Number(rawQuota.coop || 0)),
+      cheer: Math.max(0, Number(rawQuota.cheer || 0)),
+      checkin: Math.max(0, Number(rawQuota.checkin || 0)),
+      total: Math.max(0, Number(rawQuota.total || 0)),
+      heartsRuns: Math.max(0, Number(rawQuota.heartsRuns || 0))
+    };
+  }
+
+  function mergeDailyQuota(a, b) {
+    const qa = normalizeDailyQuota(a);
+    const qb = normalizeDailyQuota(b);
+    return {
+      date: qa.date,
+      quiz: Math.max(qa.quiz, qb.quiz),
+      game: Math.max(qa.game, qb.game),
+      coop: Math.max(qa.coop, qb.coop),
+      cheer: Math.max(qa.cheer, qb.cheer),
+      checkin: Math.max(qa.checkin, qb.checkin),
+      total: Math.max(qa.total, qb.total),
+      heartsRuns: Math.max(qa.heartsRuns, qb.heartsRuns)
+    };
+  }
 
   let dbRefFactory = null;
   let dbOps = null;
@@ -70,6 +133,8 @@ const UserStore = (() => {
     name: userId === 'GUEST' ? '訪客學員' : userId,
     points: 150,
     streakPoints: 0,
+    dailyQuota: createEmptyDailyQuota(),
+    cardsResetAppliedAt: 0,
     theme: readCachedTheme(),
     cards: {},
     practiceStats: {
@@ -105,6 +170,8 @@ const UserStore = (() => {
       ...rawObj,
       theme: normalizeTheme(rawObj?.theme || base.theme),
       streakPoints: Number(rawObj?.streakPoints || 0),
+      dailyQuota: normalizeDailyQuota(rawObj?.dailyQuota),
+      cardsResetAppliedAt: Number(rawObj?.cardsResetAppliedAt || 0),
       practiceStats: {
         ...base.practiceStats,
         ...(rawObj?.practiceStats || {})
@@ -183,6 +250,10 @@ const UserStore = (() => {
     const count = Math.max(0, Number(correctCount) || 0);
     if (count === 0) return 0;
 
+    if (options.isHeartsMode) {
+      return calcHeartsPoints(count).total;
+    }
+
     let ruleKey = `${moduleName}_per_correct`;
     if (moduleName === 'vocabulary') {
       ruleKey = 'vocab_per_correct';
@@ -192,6 +263,69 @@ const UserStore = (() => {
     }
 
     return count * getRule(ruleKey, 5);
+  }
+
+  // 三愛心無限闖關（方案 B）計分：每題 +5，每滿 10 題加碼 +10，單場封頂 100
+  function calcHeartsPoints(correctCount) {
+    const count = Math.max(0, Number(correctCount) || 0);
+    const perCorrect = Math.max(1, Number(getRule('hearts_per_correct', 5)) || 5);
+    const milestoneEvery = Math.max(1, Number(getRule('hearts_milestone_every', 10)) || 10);
+    const milestoneBonus = Math.max(0, Number(getRule('hearts_milestone_bonus', 10)) || 10);
+    const runCap = Math.max(1, Number(getRule('streak_point_cap', 100)) || 100);
+    const base = count * perCorrect;
+    const milestones = Math.floor(count / milestoneEvery);
+    const bonus = milestones * milestoneBonus;
+    const rawTotal = base + bonus;
+    const total = Math.min(runCap, rawTotal);
+    return {
+      total,
+      rawTotal,
+      base,
+      bonus,
+      milestones,
+      runCap,
+      cappedByRun: rawTotal > runCap
+    };
+  }
+
+  function getChannelCap(channel) {
+    if (channel === 'quiz') return Math.max(0, Number(getRule('daily_quiz_point_cap', 150)) || 150);
+    if (channel === 'game') return Math.max(0, Number(getRule('daily_game_point_cap', 60)) || 60);
+    if (channel === 'coop') return Math.max(0, Number(getRule('daily_coop_point_cap', 50)) || 50);
+    if (channel === 'cheer') return Math.max(0, Number(getRule('daily_cheer_point_cap', 10)) || 10);
+    if (channel === 'checkin') return Math.max(0, Number(getRule('daily_checkin_bonus', 10)) || 10);
+    return Infinity;
+  }
+
+  function getDailyQuotaStatus(profileOverride = null) {
+    const p = profileOverride || state.profile || {};
+    const q = normalizeDailyQuota(p.dailyQuota);
+    const totalCap = Math.max(0, Number(getRule('daily_total_point_cap', 250)) || 250);
+    const quizCap = getChannelCap('quiz');
+    const gameCap = getChannelCap('game');
+    const coopCap = getChannelCap('coop');
+    const cheerCap = getChannelCap('cheer');
+    const heartsMaxRuns = Math.max(1, Number(getRule('hearts_daily_max_runs', 3)) || 3);
+    return {
+      date: q.date,
+      used: q,
+      caps: {
+        quiz: quizCap,
+        game: gameCap,
+        coop: coopCap,
+        cheer: cheerCap,
+        total: totalCap,
+        heartsRuns: heartsMaxRuns
+      },
+      remaining: {
+        quiz: Math.max(0, Math.min(quizCap - q.quiz, totalCap - q.total)),
+        game: Math.max(0, Math.min(gameCap - q.game, totalCap - q.total)),
+        coop: Math.max(0, Math.min(coopCap - q.coop, totalCap - q.total)),
+        cheer: Math.max(0, Math.min(cheerCap - q.cheer, totalCap - q.total)),
+        total: Math.max(0, totalCap - q.total),
+        heartsRuns: Math.max(0, heartsMaxRuns - q.heartsRuns)
+      }
+    };
   }
 
   function refreshDOM() {
@@ -206,7 +340,7 @@ const UserStore = (() => {
       'user.totalCards': totalCards,
       'user.uniqueCards': uniqueCards,
       'user.totalPractice': profile.practiceStats?.totalCount || 0,
-      'rule.gachaCost': getRule('gacha_pack_cost', 30)
+      'rule.gachaCost': getRule('gacha_pack_cost', 140)
     };
 
     document.querySelectorAll('[data-bind]').forEach((el) => {
@@ -370,6 +504,9 @@ const UserStore = (() => {
         ...(targetProfile.cards || {})
       };
     }
+    if (licVal.dailyQuota && typeof licVal.dailyQuota === 'object') {
+      targetProfile.dailyQuota = mergeDailyQuota(targetProfile.dailyQuota, licVal.dailyQuota);
+    }
     if (licVal.buyer || licVal.name) {
       targetProfile.name = licVal.buyer || licVal.name;
     }
@@ -419,6 +556,7 @@ const UserStore = (() => {
     return {
       coins: Number(profile.points ?? 0),
       cards: profile.cards || {},
+      dailyQuota: normalizeDailyQuota(profile.dailyQuota),
       theme: normalizeTheme(profile.theme),
       practiceStats: {
         vocabulary: Number(pStats.vocabulary || 0),
@@ -646,9 +784,80 @@ const UserStore = (() => {
     return nextTheme;
   }
 
+  // 統一每日限額給點閘門（channel: 'quiz' | 'game' | 'coop' | 'cheer' | 'checkin' | 'exempt'）
+  async function awardPoints(channel, rawPoints, opts = {}) {
+    await ensureFirebaseSynced();
+    const safeChannel = ['quiz', 'game', 'coop', 'cheer', 'checkin', 'exempt'].includes(channel)
+      ? channel
+      : 'game';
+    const want = Math.max(0, Math.floor(Number(rawPoints) || 0));
+    const isHeartsMode = Boolean(opts.isHeartsMode);
+
+    let actualEarned = 0;
+    let capped = false;
+    let capReason = '';
+    let snapshotQuota = null;
+
+    await updateProfile((profile) => {
+      const q = normalizeDailyQuota(profile.dailyQuota);
+      const totalCap = Math.max(0, Number(getRule('daily_total_point_cap', 250)) || 250);
+
+      if (safeChannel === 'exempt') {
+        actualEarned = want;
+        profile.points = Number(profile.points || 0) + actualEarned;
+        profile.dailyQuota = q;
+        snapshotQuota = getDailyQuotaStatus(profile);
+        return;
+      }
+
+      if (safeChannel === 'quiz' && isHeartsMode) {
+        const maxRuns = Math.max(1, Number(getRule('hearts_daily_max_runs', 3)) || 3);
+        if (q.heartsRuns >= maxRuns) {
+          actualEarned = 0;
+          capped = true;
+          capReason = 'hearts_runs_limit';
+          profile.dailyQuota = q;
+          snapshotQuota = getDailyQuotaStatus(profile);
+          return;
+        }
+        q.heartsRuns += 1;
+      }
+
+      const channelCap = getChannelCap(safeChannel);
+      const channelUsed = Number(q[safeChannel] || 0);
+      const remChannel = Math.max(0, channelCap - channelUsed);
+      const remTotal = Math.max(0, totalCap - q.total);
+      const allowed = Math.min(remChannel, remTotal);
+
+      actualEarned = Math.min(want, allowed);
+      if (actualEarned < want) {
+        capped = true;
+        capReason = remTotal <= remChannel ? 'daily_total_cap' : `daily_${safeChannel}_cap`;
+      }
+
+      if (actualEarned > 0) {
+        profile.points = Number(profile.points || 0) + actualEarned;
+        q[safeChannel] = channelUsed + actualEarned;
+        q.total = Number(q.total || 0) + actualEarned;
+      }
+      profile.dailyQuota = q;
+      snapshotQuota = getDailyQuotaStatus(profile);
+    });
+
+    return {
+      earnedPoints: actualEarned,
+      rawPoints: want,
+      capped,
+      capReason,
+      quota: snapshotQuota || getDailyQuotaStatus(),
+      state: getState()
+    };
+  }
+
   // 共用練習結算函式：
   // 寫法 1（依動態規則自動算點）：recordPracticeResult('reading', { correctCount: 8, level: 'elem3' })
-  // 寫法 2（直接傳固定點數）：recordPracticeResult('cloze', 50)
+  // 寫法 2（三愛心模式）：recordPracticeResult('vocabulary', { correctCount: 15, isHeartsMode: true })
+  // 寫法 3（直接傳固定點數）：recordPracticeResult('cloze', 50)
   async function recordPracticeResult(moduleName, scoreOrOptions = 10, opts = {}) {
     await ensureFirebaseSynced();
 
@@ -658,25 +867,68 @@ const UserStore = (() => {
 
     let rawPoints = 0;
     let answeredCount = 0;
+    let isHeartsMode = Boolean(opts.isHeartsMode);
+    let heartsBreakdown = null;
 
     if (typeof scoreOrOptions === 'object' && scoreOrOptions !== null) {
       const { correctCount = 0, level, minPoints = 0 } = scoreOrOptions;
+      if (scoreOrOptions.isHeartsMode) isHeartsMode = true;
       answeredCount = Math.max(0, Number(correctCount) || 0);
-      rawPoints = Math.max(minPoints, calcPracticePoints(validKey, answeredCount, { level }));
+      if (isHeartsMode) {
+        heartsBreakdown = calcHeartsPoints(answeredCount);
+        rawPoints = Math.max(minPoints, heartsBreakdown.total);
+      } else {
+        rawPoints = Math.max(minPoints, calcPracticePoints(validKey, answeredCount, { level }));
+      }
     } else {
       rawPoints = Math.max(0, Number(scoreOrOptions) || 0);
     }
 
-    const cap = Math.max(0, Number(getRule('streak_point_cap', 200)) || 200);
-    let actualEarned = rawPoints;
+    let actualEarned = 0;
+    let capped = false;
+    let capReason = '';
+    let snapshotQuota = null;
 
     await updateProfile((profile) => {
-      const baseStreak = opts.resetStreakBefore ? 0 : Number(profile.streakPoints || 0);
-      const remainingCap = Math.max(0, cap - baseStreak);
-      actualEarned = Math.min(rawPoints, remainingCap);
+      const q = normalizeDailyQuota(profile.dailyQuota);
+      const totalCap = Math.max(0, Number(getRule('daily_total_point_cap', 250)) || 250);
+      const quizCap = getChannelCap('quiz');
+      const maxHeartsRuns = Math.max(1, Number(getRule('hearts_daily_max_runs', 3)) || 3);
 
-      profile.points = Number(profile.points || 0) + actualEarned;
-      profile.streakPoints = baseStreak + actualEarned;
+      let allowScoring = true;
+      if (isHeartsMode) {
+        if (q.heartsRuns >= maxHeartsRuns) {
+          allowScoring = false;
+          capped = true;
+          capReason = 'hearts_runs_limit';
+        } else {
+          q.heartsRuns += 1;
+        }
+      }
+
+      if (allowScoring) {
+        const remQuiz = Math.max(0, quizCap - q.quiz);
+        const remTotal = Math.max(0, totalCap - q.total);
+        const allowed = Math.min(remQuiz, remTotal);
+        actualEarned = Math.min(rawPoints, allowed);
+        if (actualEarned < rawPoints) {
+          capped = true;
+          capReason = remTotal <= remQuiz ? 'daily_total_cap' : 'daily_quiz_cap';
+        } else if (heartsBreakdown?.cappedByRun) {
+          capped = true;
+          capReason = 'hearts_run_cap';
+        }
+        if (actualEarned > 0) {
+          profile.points = Number(profile.points || 0) + actualEarned;
+          q.quiz = Number(q.quiz || 0) + actualEarned;
+          q.total = Number(q.total || 0) + actualEarned;
+        }
+      } else {
+        actualEarned = 0;
+      }
+
+      profile.streakPoints = q.quiz;
+      profile.dailyQuota = q;
 
       profile.practiceStats[validKey] = Number(profile.practiceStats[validKey] || 0) + 1;
       profile.practiceStats.totalCount = Number(profile.practiceStats.totalCount || 0) + 1;
@@ -686,12 +938,17 @@ const UserStore = (() => {
       } else if (validKey in profile.questionStats) {
         profile.questionStats[validKey] = Number(profile.questionStats[validKey] || 0) + answeredCount;
       }
+
+      snapshotQuota = getDailyQuotaStatus(profile);
     });
 
     return {
       earnedPoints: actualEarned,
       rawPoints,
-      capped: actualEarned < rawPoints,
+      capped,
+      capReason,
+      heartsBreakdown,
+      quota: snapshotQuota || getDailyQuotaStatus(),
       state: getState()
     };
   }
@@ -750,11 +1007,15 @@ const UserStore = (() => {
     initFirebase,
     getRule,
     getAllRules,
+    getTaipeiDateKey,
+    getDailyQuotaStatus,
     getTheme,
     setTheme,
     getFontScale,
     setFontScale,
     calcPracticePoints,
+    calcHeartsPoints,
+    awardPoints,
     resetStreakPoints,
     switchUser,
     updateProfile,

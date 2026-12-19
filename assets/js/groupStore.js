@@ -522,13 +522,18 @@ export async function sendPeerCheer(groupId, { targetUid, targetName, presetKey 
     payload: { targetUid, targetName, icon: preset.icon, text: preset.label }
   }, inst);
 
-  if (window.UserStore?.updateProfile) {
+  let actualSenderPts = CHEER_SENDER_PTS;
+  if (window.UserStore?.awardPoints) {
+    const res = await window.UserStore.awardPoints("cheer", CHEER_SENDER_PTS);
+    actualSenderPts = Number(res?.earnedPoints ?? 0);
+    window.forceSyncHeaderFromStore?.();
+  } else if (window.UserStore?.updateProfile) {
     await window.UserStore.updateProfile((p) => {
       p.points = Number(p.points || 0) + CHEER_SENDER_PTS;
     }, "group:cheerSent");
     window.forceSyncHeaderFromStore?.();
   }
-  return { senderPts: CHEER_SENDER_PTS, receiverPts: CHEER_RECEIVER_PTS, maxRecvPts: MAX_DAILY_CHEER_RECV_PTS };
+  return { senderPts: actualSenderPts, receiverPts: CHEER_RECEIVER_PTS, maxRecvPts: MAX_DAILY_CHEER_RECV_PTS };
 }
 
 // ==================== 小考試題庫／共享單字包／成績統計 ====================
@@ -710,13 +715,22 @@ export async function recordGroupQuizStats(groupId, {
     }, inst);
   }
 
-  if (earnedPoints > 0 && window.UserStore?.updateProfile) {
-    await window.UserStore.updateProfile((p) => {
-      p.points = Number(p.points || 0) + earnedPoints;
-      p.practiceStats = p.practiceStats || {};
-      p.practiceStats.totalCount = Number(p.practiceStats.totalCount || 0) + 1;
-    }, "group:quiz");
-    window.forceSyncHeaderFromStore?.();
+  if (earnedPoints > 0) {
+    if (window.UserStore?.awardPoints) {
+      await window.UserStore.awardPoints("quiz", earnedPoints);
+      await window.UserStore.updateProfile((p) => {
+        p.practiceStats = p.practiceStats || {};
+        p.practiceStats.totalCount = Number(p.practiceStats.totalCount || 0) + 1;
+      }, "group:quiz");
+      window.forceSyncHeaderFromStore?.();
+    } else if (window.UserStore?.updateProfile) {
+      await window.UserStore.updateProfile((p) => {
+        p.points = Number(p.points || 0) + earnedPoints;
+        p.practiceStats = p.practiceStats || {};
+        p.practiceStats.totalCount = Number(p.practiceStats.totalCount || 0) + 1;
+      }, "group:quiz");
+      window.forceSyncHeaderFromStore?.();
+    }
   }
 }
 

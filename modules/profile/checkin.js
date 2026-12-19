@@ -159,13 +159,19 @@ export function bindCheckinSection(container, ctx) {
     btn.textContent = "打卡中...";
 
     const rewardCoins = window.UserStore ? Number(window.UserStore.getRule("daily_checkin_bonus", 10)) : 10;
-    const storePoints = window.UserStore?.getState?.()?.profile?.points;
-    const baseCoins = Number(storePoints ?? userData.points ?? userData.coins ?? 0) || 0;
-    const nextCoins = baseCoins + rewardCoins;
     const nextStreak = (lastDate === yesterday || checkinHistory[yesterday]) ? (Number(userData.streak) || 0) + 1 : 1;
     checkinHistory[today] = true;
 
     try {
+      let actualEarned = rewardCoins;
+      if (window.UserStore?.awardPoints) {
+        const awardRes = await window.UserStore.awardPoints("checkin", rewardCoins);
+        actualEarned = Number(awardRes?.earnedPoints ?? rewardCoins);
+      }
+      const storePoints = window.UserStore?.getState?.()?.profile?.points;
+      const baseCoins = Number(storePoints ?? userData.points ?? userData.coins ?? 0) || 0;
+      const nextCoins = window.UserStore?.awardPoints ? baseCoins : (baseCoins + actualEarned);
+
       if (licenseKey && licenseKey !== "GUEST" && licenseKey !== "50TEST") {
         await ctx.db.ref(`licenses/${licenseKey}`).update({
           coins: nextCoins,
@@ -185,7 +191,12 @@ export function bindCheckinSection(container, ctx) {
         checkinHistory
       });
       window.SoundFX?.playCoin?.();
-      window.showToast?.(`簽到成功！獲得 +${rewardCoins} 點（已連續 ${nextStreak} 天）`, "success");
+      window.showToast?.(
+        actualEarned > 0
+          ? `簽到成功！獲得 +${actualEarned} 點（已連續 ${nextStreak} 天）`
+          : `簽到成功（已連續 ${nextStreak} 天；今日全站點數已達上限）`,
+        "success"
+      );
     } catch (err) {
       window.showToast?.(`打卡儲存失敗：${err.message}`, "error");
       btn.disabled = false;

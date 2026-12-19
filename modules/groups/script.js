@@ -32,6 +32,7 @@ import {
   getWordPos
 } from "../../assets/js/wordMastery.js?v=20261212a";
 import { openUpgradeGate } from "../../assets/js/accessGate.js?v=20261212a";
+import { buildSecretCardIdSet } from "../../assets/js/cardRules.js?v=20261219a";
 import {
   CHEER_PRESETS,
   FEED_REACTION_PRESETS,
@@ -62,7 +63,7 @@ import {
   updateMemberWishlist,
   getSavedActiveGroupId,
   setSavedActiveGroupId
-} from "../../assets/js/groupStore.js?v=20261212c";
+} from "../../assets/js/groupStore.js?v=20261219a";
 import {
   MAX_DAILY_GIFTS,
   ANY_CARD_ID,
@@ -73,11 +74,11 @@ import {
   createTradeOffer,
   cancelTradeOffer,
   acceptTradeOffer
-} from "../../assets/js/groupTrade.js?v=20261212c";
-import { exportGroupCsv, printGroupReportA4 } from "../../assets/js/groupReport.js?v=20261212c";
-import { mountCoopBoggleView } from "./coopBoggleView.js?v=20261217b";
-import { mountCoopWordSearchView } from "./coopWordSearchView.js?v=20261217b";
-import { mountCoopCrosswordView } from "./coopCrosswordView.js?v=20261217b";
+} from "../../assets/js/groupTrade.js?v=20261219a";
+import { exportGroupCsv, printGroupReportA4 } from "../../assets/js/groupReport.js?v=20261219a";
+import { mountCoopBoggleView } from "./coopBoggleView.js?v=20261219a";
+import { mountCoopWordSearchView } from "./coopWordSearchView.js?v=20261219a";
+import { mountCoopCrosswordView } from "./coopCrosswordView.js?v=20261219a";
 
 const DEFAULT_AVATAR = "./assets/img/oxford/mascot-corgi.jpg";
 
@@ -223,6 +224,7 @@ export default {
         }
       }) : null;
       if (rawCards && typeof rawCards === "object" && Object.keys(rawCards).length > 0) {
+        const secretIdSet = buildSecretCardIdSet(rawCards);
         const norm = {};
         Object.entries(rawCards).forEach(([k, v]) => {
           if (!v || typeof v !== "object") return;
@@ -232,6 +234,8 @@ export default {
             category: String(v.category || "精選").trim(),
             name: String(v.name || v.cardname || cid).trim(),
             rarity: String(v.rarity || "N").toUpperCase(),
+            sortOrder: Number(v.sortOrder || 0),
+            isSecret: secretIdSet.has(cid),
             imageUrl: normalizeCardImg(v.imageUrl || "")
           };
         });
@@ -936,26 +940,42 @@ export default {
         `;
       } else if (activeTab === "trade") {
         const myCards = profile.cards || {};
+        const tradableCards = Object.values(cardsMeta)
+          .filter((c) => c && !c.isSecret)
+          .sort((a, b) => (Number(a.sortOrder || 9999) - Number(b.sortOrder || 9999)) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
+        const groupedTradableMap = new Map();
+        tradableCards.forEach((c) => {
+          const cat = c.category || "精選";
+          if (!groupedTradableMap.has(cat)) groupedTradableMap.set(cat, []);
+          groupedTradableMap.get(cat).push(c);
+        });
+        const tradableOptgroupsHtml = (prefix = "") => Array.from(groupedTradableMap.entries())
+          .map(([cat, list]) => `<optgroup label="${escapeHtml(cat)}">${list.map((c) => `<option value="${escapeHtml(c.id)}">${prefix}${escapeHtml(c.name)} (${escapeHtml(c.id)})</option>`).join("")}</optgroup>`)
+          .join("");
+
         const myDupCards = Object.entries(myCards)
-          .filter(([, cnt]) => Number(cnt || 0) >= 2)
-          .map(([cid, cnt]) => ({ ...(cardsMeta[cid] || { id: cid, name: cid, rarity: "N", category: "精選" }), count: Number(cnt) }));
-        const myWishlist = grp.members?.[uid]?.wishlist || [];
+          .filter(([cid, cnt]) => Number(cnt || 0) >= 2 && cardsMeta[cid] && !cardsMeta[cid].isSecret)
+          .map(([cid, cnt]) => ({ ...cardsMeta[cid], count: Number(cnt) }));
+        const myWishlist = (grp.members?.[uid]?.wishlist || []).filter((cid) => !cardsMeta[cid]?.isSecret);
         const openTrades = Object.values(grp.trades || {}).filter((t) => t && t.status === "open").sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
         const otherMembers = members.filter((m) => m.uid !== uid);
         const sentGiftsToday = countUserGiftsSentToday(grp.gifts, uid);
 
         tabBodyHtml = `
           <div class="space-y-5">
+            <div class="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs font-bold text-amber-900">
+              📌 交換規則：休季系列的一般卡（01～12）仍可持續與隊友交換；各系列第 13 張<strong>👑 終極隱藏卡</strong>僅限本人集滿 12 張後親自抽卡獲得，不可贈送或交換！
+            </div>
             <!-- 1. 缺卡許願池 -->
             <div class="academy-card p-5 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 class="font-serif font-black text-base text-indigoInk"><i class="fa-solid fa-star text-gilded mr-1.5"></i>我的缺卡許願池（最多 6 張）</h3>
-                  <p class="text-xs text-mutedText">設定你最想收集的卡牌，讓有多餘重複卡的隊友可以直接送你或與你交換！</p>
+                  <p class="text-xs text-mutedText">設定你最想收集的一般卡牌，讓有多餘重複卡的隊友可以直接送你或與你交換！</p>
                 </div>
                 <div class="flex items-center gap-2">
-                  <select id="grp-wish-select" class="bg-paper border border-[#CFD9E7] rounded-xl px-3 py-1.5 text-xs font-bold text-indigoInk">
-                    ${Object.values(cardsMeta).slice(0, 40).map((c) => `<option value="${escapeHtml(c.id)}">[${escapeHtml(c.rarity)}] ${escapeHtml(c.name)}</option>`).join("")}
+                  <select id="grp-wish-select" class="bg-paper border border-[#CFD9E7] rounded-xl px-3 py-1.5 text-xs font-bold text-indigoInk max-w-[230px]">
+                    ${tradableOptgroupsHtml("")}
                   </select>
                   <button type="button" id="grp-wish-add-btn" class="px-3 py-1.5 rounded-xl bg-indigoInk hover:bg-indigoLight text-white text-xs font-black cursor-pointer">加入許願</button>
                 </div>
@@ -965,7 +985,7 @@ export default {
                   const c = cardsMeta[cid] || { id: cid, name: cid, rarity: "N" };
                   return `
                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-300 text-xs font-black text-indigoInk">
-                      <span class="px-1.5 py-0.5 rounded text-[10px] ${rarityBadgeCls(c.rarity)}">${escapeHtml(c.rarity)}</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] ${rarityBadgeCls(c.rarity)}">${escapeHtml(c.category || c.rarity)}</span>
                       <span>${escapeHtml(c.name)}</span>
                       <button type="button" data-remove-wish="${escapeHtml(cid)}" class="text-cinnabar hover:underline cursor-pointer">✕</button>
                     </span>
@@ -977,19 +997,19 @@ export default {
             <!-- 2. 重複卡操作（直接送卡 / 上架換卡） -->
             <div class="academy-card p-5 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <h3 class="font-serif font-black text-base text-indigoInk"><i class="fa-solid fa-gift text-cinnabar mr-1.5"></i>我的可交換重複卡（僅持有 ≥ 2 張者，永保最後 1 張圖鑑）</h3>
+                <h3 class="font-serif font-black text-base text-indigoInk"><i class="fa-solid fa-gift text-cinnabar mr-1.5"></i>我的可交換重複卡（僅一般卡且持有 ≥ 2 張，永保最後 1 張）</h3>
                 <span class="text-xs font-bold text-mutedText">今日已贈卡 ${sentGiftsToday}/${MAX_DAILY_GIFTS} 張</span>
               </div>
               ${myDupCards.length === 0 ? `
                 <div class="p-4 rounded-xl bg-paper border border-dashed border-[#CFD9E7] text-xs text-mutedText text-center">
-                  目前還沒有重複持有（≥ 2 張）的卡牌！快去做測驗賺點數去「卡牌圖鑑」抽卡吧～
+                  目前還沒有重複持有（≥ 2 張）的可交換一般卡！快去做測驗賺點數去「卡牌圖鑑」抽卡吧～
                 </div>
               ` : `
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div class="p-3.5 rounded-xl bg-paper border border-[#D8E0EB] space-y-2">
                     <div class="text-xs font-black text-indigoInk">🎁 直接贈送 1 張重複卡給隊友</div>
                     <select id="grp-gift-card" class="w-full bg-white border border-[#CFD9E7] rounded-lg px-2.5 py-1.5 text-xs font-bold">
-                      ${myDupCards.map((c) => `<option value="${escapeHtml(c.id)}">[${c.rarity}] ${escapeHtml(c.name)}（持有 ${c.count} 張）</option>`).join("")}
+                      ${myDupCards.map((c) => `<option value="${escapeHtml(c.id)}">[${escapeHtml(c.category)}] ${escapeHtml(c.name)}（持有 ${c.count} 張）</option>`).join("")}
                     </select>
                     <select id="grp-gift-target" class="w-full bg-white border border-[#CFD9E7] rounded-lg px-2.5 py-1.5 text-xs font-bold">
                       ${otherMembers.length === 0 ? `<option value="">（尚無其他隊友）</option>` : otherMembers.map((m) => `<option value="${escapeHtml(m.uid)}">${escapeHtml(m.name || m.uid)}</option>`).join("")}
@@ -1000,11 +1020,11 @@ export default {
                   <div class="p-3.5 rounded-xl bg-paper border border-[#D8E0EB] space-y-2">
                     <div class="text-xs font-black text-indigoInk">🤝 上架重複卡公開交換</div>
                     <select id="grp-trade-offer" class="w-full bg-white border border-[#CFD9E7] rounded-lg px-2.5 py-1.5 text-xs font-bold">
-                      ${myDupCards.map((c) => `<option value="${escapeHtml(c.id)}">[${c.rarity}] ${escapeHtml(c.name)}（持有 ${c.count} 張）</option>`).join("")}
+                      ${myDupCards.map((c) => `<option value="${escapeHtml(c.id)}">[${escapeHtml(c.category)}] ${escapeHtml(c.name)}（持有 ${c.count} 張）</option>`).join("")}
                     </select>
                     <select id="grp-trade-want" class="w-full bg-white border border-[#CFD9E7] rounded-lg px-2.5 py-1.5 text-xs font-bold">
                       <option value="${ANY_CARD_ID}">任一張重複卡（不指定）</option>
-                      ${Object.values(cardsMeta).slice(0, 40).map((c) => `<option value="${escapeHtml(c.id)}">想換：[${escapeHtml(c.rarity)}] ${escapeHtml(c.name)}</option>`).join("")}
+                      ${tradableOptgroupsHtml("想換：")}
                     </select>
                     <button type="button" id="grp-trade-create" class="w-full py-2 rounded-xl bg-indigoInk hover:bg-indigoLight text-white text-xs font-black cursor-pointer">上架交換掛單</button>
                   </div>
@@ -1434,7 +1454,7 @@ export default {
             const cid = container.querySelector("#grp-gift-card")?.value;
             const tuid = container.querySelector("#grp-gift-target")?.value;
             const targetName = activeGroup?.members?.[tuid]?.name || tuid;
-            await sendDirectCardGift(activeGroupId, { card: cardsMeta[cid], targetUid: tuid, targetName, allGifts: activeGroup?.gifts }, db);
+            await sendDirectCardGift(activeGroupId, { card: cardsMeta[cid], targetUid: tuid, targetName, allGifts: activeGroup?.gifts, cardsMeta }, db);
             window.SoundFX?.playVictory?.();
             window.showToast?.(`🎁 已送出「${cardsMeta[cid]?.name || cid}」給 ${targetName}！`, "success");
           } catch (err) {
@@ -1448,7 +1468,7 @@ export default {
           try {
             const oid = container.querySelector("#grp-trade-offer")?.value;
             const wid = container.querySelector("#grp-trade-want")?.value;
-            await createTradeOffer(activeGroupId, { offerCard: cardsMeta[oid], wantCard: wid === ANY_CARD_ID ? null : cardsMeta[wid] }, db);
+            await createTradeOffer(activeGroupId, { offerCard: cardsMeta[oid], wantCard: wid === ANY_CARD_ID ? null : cardsMeta[wid], cardsMeta }, db);
             window.showToast?.("已上架交換掛單！", "success");
           } catch (err) {
             window.showToast?.(err.message, "warn");
@@ -1465,9 +1485,16 @@ export default {
         btn.onclick = async () => {
           try {
             const myCards = getProfile().cards || {};
-            const firstDup = Object.entries(myCards).find(([, cnt]) => Number(cnt || 0) >= 2);
-            if (!firstDup) { window.showToast?.("你沒有重複持有 (≥2張) 的卡牌可交換", "warn"); return; }
-            await acceptTradeOffer(activeGroupId, btn.getAttribute("data-accept-trade"), cardsMeta[firstDup[0]] || { id: firstDup[0], name: firstDup[0] }, db);
+            const tid = btn.getAttribute("data-accept-trade");
+            const tradeObj = activeGroup?.trades?.[tid];
+            let chosenEntry = null;
+            if (tradeObj?.wantCardId && tradeObj.wantCardId !== ANY_CARD_ID && Number(myCards[tradeObj.wantCardId] || 0) >= 2 && !cardsMeta[tradeObj.wantCardId]?.isSecret) {
+              chosenEntry = [tradeObj.wantCardId, myCards[tradeObj.wantCardId]];
+            } else {
+              chosenEntry = Object.entries(myCards).find(([cid, cnt]) => Number(cnt || 0) >= 2 && cardsMeta[cid] && !cardsMeta[cid].isSecret);
+            }
+            if (!chosenEntry) { window.showToast?.("你沒有可交換的重複一般卡（≥ 2 張，且隱藏卡不可交換）", "warn"); return; }
+            await acceptTradeOffer(activeGroupId, tid, cardsMeta[chosenEntry[0]], db, cardsMeta);
             window.SoundFX?.playVictory?.();
             window.showToast?.("🤝 卡牌交換成功！已自動入庫！", "success");
           } catch (err) {

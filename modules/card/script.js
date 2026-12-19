@@ -1,849 +1,1348 @@
-﻿// 直接在模組內引入資料庫 SDK
+﻿// modules/card/script.js
+// 玩轉 GEPT 英檢學院 — 新版季期輪替混池、節慶獨立池、12+1 隱藏卡解鎖與半價回收系統
 import "https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js";
 import "https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js";
+import {
+  buildSeriesCatalog,
+  evaluateSeasonPools,
+  getSeriesProgress,
+  buildWeightedDrawPool,
+  drawWeightedCards,
+  getTaipeiDateKey
+} from "../../assets/js/cardRules.js?v=20261219b";
 
-const CARDS_CATALOG_CACHE_KEY = "boshen_cards_catalog_cache";
-const OWNED_CARDS_META_PREFIX = "boshen_owned_cards_meta_";
-const CARD_IMAGE_CACHE_NAME = "boshen-owned-card-images-v1";
+const CARDS_META_CACHE_KEY = "boshen_cards_meta_v2_cache";
+const CARD_SETS_CACHE_KEY = "boshen_card_sets_v2_cache";
+const CARDS_VER_CACHE_KEY = "boshen_cards_versions_v2";
+const CARD_IMAGE_CACHE_NAME = "boshen-owned-card-images-v2";
+const DEFAULT_CARD_BACK_URL = "https://raw.githubusercontent.com/chtungGH/boshen-study2/main/GEPTEL/images/cards/cardback.jpg";
 const resolvedImageBlobMap = new Map();
 
-function readLocalCatalogCache() {
-    try {
-        const raw = localStorage.getItem(CARDS_CATALOG_CACHE_KEY);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === "object" ? parsed : null;
-    } catch {
-        return null;
-    }
+function escapeHtml(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
-function readLocalOwnedCardsMeta(uid) {
-    if (!uid) return {};
-    try {
-        const raw = localStorage.getItem(`${OWNED_CARDS_META_PREFIX}${uid}`);
-        if (!raw) return {};
-        const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === "object" ? parsed : {};
-    } catch {
-        return {};
-    }
+function readJsonCache(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
-// 僅將「未擁有卡的目錄基本資訊（不含圖片網址）」與「已抽到卡牌的完整資料」存入 localStorage
-function saveLocalCardCaches(uid, fullMeta = {}, userCardsMap = {}) {
-    try {
-        const strippedCatalog = {};
-        const ownedMeta = {};
-
-        Object.keys(fullMeta).forEach((id) => {
-            const c = fullMeta[id];
-            if (!c) return;
-            strippedCatalog[id] = {
-                id: c.id || id,
-                name: c.name || "",
-                category: c.category || "未分類",
-                rarity: c.rarity || "N"
-            };
-            if (Number(userCardsMap[id] || 0) > 0) {
-                ownedMeta[id] = {
-                    id: c.id || id,
-                    name: c.name || "",
-                    category: c.category || "未分類",
-                    rarity: c.rarity || "N",
-                    imageUrl: c.imageUrl || "",
-                    description: c.description || ""
-                };
-            }
-        });
-
-        if (Object.keys(strippedCatalog).length > 0) {
-            localStorage.setItem(CARDS_CATALOG_CACHE_KEY, JSON.stringify(strippedCatalog));
-        }
-        if (uid) {
-            const prevOwned = readLocalOwnedCardsMeta(uid);
-            localStorage.setItem(`${OWNED_CARDS_META_PREFIX}${uid}`, JSON.stringify({
-                ...prevOwned,
-                ...ownedMeta
-            }));
-        }
-    } catch (err) {
-        console.warn("[Card] 儲存本地卡牌快取失敗:", err);
-    }
+function writeJsonCache(key, val) {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch {}
 }
 
 function getFastImageSrc(remoteUrl) {
-    if (!remoteUrl) return "";
-    return resolvedImageBlobMap.get(remoteUrl) || remoteUrl;
+  if (!remoteUrl) return "";
+  return resolvedImageBlobMap.get(remoteUrl) || remoteUrl;
 }
 
-// 從瀏覽器 Cache Storage 還原已快取的卡牌圖片（0ms 本機讀取）
 async function hydrateCachedImages(urls = []) {
-    if (typeof window === "undefined" || !("caches" in window)) return false;
-    const targets = [...new Set(urls.filter((u) => u && !resolvedImageBlobMap.has(u)))];
-    if (targets.length === 0) return false;
-
-    let hydratedAny = false;
-    try {
-        const cache = await caches.open(CARD_IMAGE_CACHE_NAME);
-        await Promise.all(
-            targets.map(async (url) => {
-                try {
-                    const cachedRes = await cache.match(url);
-                    if (cachedRes && cachedRes.ok) {
-                        const blob = await cachedRes.blob();
-                        if (blob && blob.size > 0) {
-                            resolvedImageBlobMap.set(url, URL.createObjectURL(blob));
-                            hydratedAny = true;
-                        }
-                    }
-                } catch {}
-            })
-        );
-    } catch {}
-    return hydratedAny;
+  if (typeof window === "undefined" || !("caches" in window)) return false;
+  const targets = [...new Set(urls.filter((u) => u && !resolvedImageBlobMap.has(u)))];
+  if (targets.length === 0) return false;
+  let hydrated = false;
+  try {
+    const cache = await caches.open(CARD_IMAGE_CACHE_NAME);
+    await Promise.all(
+      targets.map(async (url) => {
+        try {
+          const hit = await cache.match(url);
+          if (hit && hit.ok) {
+            const blob = await hit.blob();
+            if (blob && blob.size > 0) {
+              resolvedImageBlobMap.set(url, URL.createObjectURL(blob));
+              hydrated = true;
+            }
+          }
+        } catch {}
+      })
+    );
+  } catch {}
+  return hydrated;
 }
 
-// 背景將已抽到的卡牌圖片寫入瀏覽器本地 Cache Storage，下次開頁直接秒開
-async function cacheOwnedCardImages(urls = []) {
-    const targets = [...new Set(urls.filter(Boolean))];
-    if (targets.length === 0) return;
-
-    if (typeof window === "undefined" || !("caches" in window)) {
-        // 退回標準瀏覽器圖片預載快取
-        targets.forEach((url) => {
-            const img = new Image();
-            img.src = url;
-        });
-        return;
-    }
-
+function cacheOwnedCardImages(urls = []) {
+  const targets = [...new Set(urls.filter(Boolean))];
+  if (targets.length === 0 || typeof window === "undefined") return;
+  // 使用瀏覽器原生 Image 預載，避免對未設 CORS Header 的 Cloudflare R2 觸發 fetch CORS 報錯
+  targets.forEach((url) => {
     try {
-        const cache = await caches.open(CARD_IMAGE_CACHE_NAME);
-        await Promise.all(
-            targets.map(async (url) => {
-                try {
-                    const existing = await cache.match(url);
-                    if (existing && existing.ok) {
-                        if (!resolvedImageBlobMap.has(url)) {
-                            const blob = await existing.blob();
-                            if (blob && blob.size > 0) {
-                                resolvedImageBlobMap.set(url, URL.createObjectURL(blob));
-                            }
-                        }
-                        return;
-                    }
-                    const res = await fetch(url, { mode: "cors" });
-                    if (res && res.ok) {
-                        await cache.put(url, res.clone());
-                        const blob = await res.blob();
-                        if (blob && blob.size > 0) {
-                            resolvedImageBlobMap.set(url, URL.createObjectURL(blob));
-                        }
-                    }
-                } catch {}
-            })
-        );
+      const img = new Image();
+      img.decoding = "async";
+      img.src = url;
     } catch {}
+  });
 }
 
 export default {
-    id: "card",
+  id: "card",
 
-    init: async function(container) {
-        const store = window.UserStore;
-        const CARD_BACK_URL = "https://github.com/chtungGH/boshen-study2/raw/main/GEPTEL/images/cards/cardback.jpg";
+  init: async function (container) {
+    const store = window.UserStore;
+    let currentLicenseKey = store
+      ? store.getState().userId
+      : (localStorage.getItem("boshen_license_key") || "50TEST");
 
-        let currentLicenseKey = store
-            ? store.getState().userId
-            : (localStorage.getItem("boshen_license_key") || "TEST01");
+    container.innerHTML = `
+      <style>
+        @keyframes bagPulse {
+          0%, 100% { transform: scale(1) rotate(0deg); }
+          25% { transform: scale(1.06) rotate(-3deg); }
+          75% { transform: scale(1.06) rotate(3deg); }
+        }
+        @keyframes cardPopIn {
+          0% { opacity: 0; transform: translateY(32px) scale(0.35); }
+          70% { opacity: 1; transform: translateY(-6px) scale(1.04); }
+          100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes cardCollectFly {
+          0% { opacity: 1; transform: translateY(0) scale(1); }
+          100% { opacity: 0; transform: translateY(-68px) scale(0.25); }
+        }
+        @keyframes secretGlow {
+          0%, 100% { box-shadow: 0 0 0 2px rgba(212, 155, 53, 0.55), 0 8px 24px rgba(212, 155, 53, 0.28); }
+          50% { box-shadow: 0 0 0 3px rgba(245, 198, 92, 0.95), 0 12px 32px rgba(212, 155, 53, 0.5); }
+        }
+        .gacha-bag-anim { animation: bagPulse 0.9s ease-in-out infinite; }
+        .gacha-card-enter { animation: cardPopIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .gacha-card-collect { animation: cardCollectFly 0.52s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
+        .secret-gold-glow { animation: secretGlow 2.4s ease-in-out infinite; }
+        .flip-scene { perspective: 1000px; }
+        .flip-inner {
+          position: relative;
+          width: 100%;
+          height: 100%;
+          transition: transform 0.65s cubic-bezier(0.34, 1.56, 0.64, 1);
+          transform-style: preserve-3d;
+        }
+        .flip-inner.is-flipped { transform: rotateY(180deg); }
+        .flip-face {
+          position: absolute;
+          inset: 0;
+          backface-visibility: hidden;
+          -webkit-backface-visibility: hidden;
+        }
+        .flip-front { transform: rotateY(180deg); }
+      </style>
 
-        container.innerHTML = `
-            <style>
-                @keyframes bagPulse {
-                    0%, 100% { transform: scale(1) rotate(0deg); }
-                    25% { transform: scale(1.06) rotate(-3deg); }
-                    75% { transform: scale(1.06) rotate(3deg); }
-                }
-                @keyframes cardPopIn {
-                    0% { opacity: 0; transform: translateY(36px) scale(0.35); }
-                    70% { opacity: 1; transform: translateY(-6px) scale(1.04); }
-                    100% { opacity: 1; transform: translateY(0) scale(1); }
-                }
-                @keyframes cardCollectFly {
-                    0% { opacity: 1; transform: translateY(0) scale(1); }
-                    100% { opacity: 0; transform: translateY(-75px) scale(0.25); }
-                }
-                .gacha-bag-anim {
-                    animation: bagPulse 0.9s ease-in-out infinite;
-                }
-                .gacha-card-enter {
-                    animation: cardPopIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-                }
-                .gacha-card-collect {
-                    animation: cardCollectFly 0.55s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-                }
-                .flip-scene {
-                    perspective: 1000px;
-                }
-                .flip-inner {
-                    position: relative;
-                    width: 100%;
-                    height: 100%;
-                    transition: transform 0.65s cubic-bezier(0.34, 1.56, 0.64, 1);
-                    transform-style: preserve-3d;
-                }
-                .flip-inner.is-flipped {
-                    transform: rotateY(180deg);
-                }
-                .flip-face {
-                    position: absolute;
-                    inset: 0;
-                    backface-visibility: hidden;
-                    -webkit-backface-visibility: hidden;
-                }
-                .flip-front {
-                    transform: rotateY(180deg);
-                }
-            </style>
-
-            <div class="space-y-6 animate-fade-in" style="padding-bottom: 60px;">
-                <!-- 繪本卡牌圖鑑 Hero Banner -->
-                <section class="hero-banner-wrap relative overflow-hidden">
-                    <img src="./assets/img/oxford/hero-cards.jpg" alt="卡牌圖鑑插畫" class="hero-banner-art" />
-                    <div class="hero-banner-scrim"></div>
-                    <div class="relative z-10 h-full flex flex-col justify-center p-6 sm:px-9 sm:py-7 max-w-2xl">
-                        <div class="flex items-center gap-2 mb-2.5">
-                            <span class="seal-stamp text-xs px-2.5 py-0.5">典藏卡牌圖鑑</span>
-                            <span class="text-xs font-bold text-mutedText">答題集點召喚專屬收藏卡</span>
-                        </div>
-                        <h1 class="font-serif text-2xl sm:text-3xl font-black text-indigoInk leading-snug tracking-wide">
-                            GEPT 典藏卡牌工坊
-                        </h1>
-                        <p class="ui-desc text-mutedText mt-2 max-w-lg leading-relaxed">
-                            累積練習點數就能開啟三連抽神秘卡包，收集 N / R / SR / SSR 全系列原創圖鑑！
-                        </p>
-                        <div class="flex flex-wrap items-center gap-3 mt-4">
-                            <div class="flex items-center bg-white/95 px-3.5 py-2 rounded-full border border-[#CFD9E7] shadow-sm text-xs font-black text-indigoInk">
-                                <i class="fa-solid fa-coins text-gilded mr-1.5"></i>
-                                持有 <span id="card-user-coins" class="font-black text-cinnabar mx-1">--</span> 點
-                            </div>
-                            <button id="draw-card-btn" class="px-5 py-2.5 bg-cinnabar hover:bg-cinnabarHover text-white font-black text-xs sm:text-sm rounded-xl transition cursor-pointer shadow btn-storybook">
-                                <i class="fa-solid fa-gift mr-1"></i>抽取卡包 (30點)
-                            </button>
-                            <button id="card-back-btn" class="px-3.5 py-2.5 bg-white/90 hover:bg-paperDark text-indigoInk font-bold text-xs rounded-xl border border-[#CFD9E7] transition cursor-pointer">
-                                ← 返回大廳
-                            </button>
-                        </div>
-                    </div>
-                </section>
-
-                <!-- 系列類別切換分頁列（全部系列放最右邊） -->
-                <div id="card-category-tabs" class="flex flex-wrap items-center gap-2 academy-card p-2.5">
-                    <span class="px-3 py-1.5 text-xs text-mutedText font-bold">載入系列中...</span>
-                </div>
-
-                <!-- 卡牌圖鑑展示區 -->
-                <div class="academy-card p-5 sm:p-6 space-y-4">
-                    <div class="flex items-center justify-between pb-3 border-b border-[#E9EFF6]">
-                        <h3 id="card-stats-title" class="font-serif font-black text-lg text-indigoInk">載入中...</h3>
-                        <span id="card-collection-progress" class="text-xs font-black text-cinnabar bg-rose-50 px-3 py-1 rounded-full border border-rose-200">已蒐集：0 / 0</span>
-                    </div>
-
-                    <!-- 卡片網格：手機 2 張、桌機 4 張一列，採用 3:4 直向比例設計 -->
-                    <div id="card-grid-container" class="grid grid-cols-2 md:grid-cols-4 gap-4 pt-2">
-                        <p class="text-mutedText text-center col-span-full py-8 font-bold">正在載入卡牌資料...</p>
-                    </div>
-                </div>
+      <div class="space-y-5 animate-fade-in" style="padding-bottom: 60px;">
+        <!-- 繪本卡牌圖鑑 Hero Banner -->
+        <section class="hero-banner-wrap relative overflow-hidden">
+          <img src="./assets/img/oxford/hero-cards.jpg" alt="卡牌圖鑑插畫" class="hero-banner-art" />
+          <div class="hero-banner-scrim"></div>
+          <div class="relative z-10 h-full flex flex-col justify-center p-5 sm:px-9 sm:py-7 max-w-3xl">
+            <div class="flex flex-wrap items-center gap-2 mb-2">
+              <span class="seal-stamp text-xs px-2.5 py-0.5">典藏卡牌工坊</span>
+              <span id="card-hero-season-badge" class="text-xs font-black text-indigoInk bg-white/90 px-2.5 py-0.5 rounded-full border border-[#CFD9E7]">載入季期中...</span>
             </div>
-
-            <!-- 🎁 三連抽互動舞台 Modal -->
-            <div id="gacha-modal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 hidden flex items-center justify-center p-4 overflow-y-auto">
-                <div class="bg-slate-900 border border-purple-500/40 rounded-3xl max-w-3xl w-full p-6 sm:p-8 space-y-6 relative shadow-2xl my-auto" style="color: #f8fafc;">
-                    <div class="text-center space-y-1">
-                        <h3 id="gacha-stage-title" class="text-xl sm:text-2xl font-black text-purple-300">🎒 召喚卡包中...</h3>
-                        <p id="gacha-stage-hint" class="text-xs sm:text-sm text-slate-400">能量正在聚集，準備抽出三張卡牌！</p>
-                    </div>
-
-                    <!-- 階段 1：卡包袋子現身 -->
-                    <div id="gacha-bag-stage" class="py-10 flex flex-col items-center justify-center space-y-4">
-                        <div id="gacha-bag-visual" class="gacha-bag-anim w-36 h-44 rounded-3xl bg-gradient-to-br from-purple-600 via-indigo-700 to-amber-500 p-1 shadow-2xl shadow-purple-500/30 flex items-center justify-center">
-                            <div class="w-full h-full bg-slate-950/85 rounded-[20px] flex flex-col items-center justify-center space-y-2 border border-purple-400/30">
-                                <span class="text-5xl">🎒</span>
-                                <span class="text-xs font-black tracking-widest text-amber-300">MYSTERY PACK</span>
-                            </div>
-                        </div>
-                        <span class="text-xs font-bold text-purple-400 animate-pulse">✨ 正在抽出 3 張卡牌...</span>
-                    </div>
-
-                    <!-- 階段 2 & 3：三張牌抽出變大、背面排列、逐一點擊翻開、翻開後可再點放大 -->
-                    <div id="gacha-cards-stage" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5"></div>
-
-                    <div class="flex items-center justify-between pt-3 border-t border-slate-800">
-                        <span id="gacha-flip-counter" class="text-xs font-bold text-slate-400"></span>
-                        <button id="gacha-finish-btn" class="px-6 py-2.5 bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-black text-xs rounded-xl transition cursor-pointer disabled:cursor-not-allowed" disabled>
-                            完成並收入圖鑑
-                        </button>
-                    </div>
-                </div>
+            <h1 class="font-serif text-2xl sm:text-3xl font-black text-indigoInk leading-snug tracking-wide">
+              GEPT 季期典藏卡牌圖鑑
+            </h1>
+            <p class="ui-desc text-mutedText mt-1.5 max-w-xl leading-relaxed">
+              每季開放當季主題混池與節慶限定卡池；每系列集滿前 12 張即解鎖第 13 張終極隱藏卡（5× 機率・抽過不重複・不可交換）！
+            </p>
+            <div class="flex flex-wrap items-center gap-2.5 mt-4">
+              <div class="flex items-center bg-white/95 px-3.5 py-2 rounded-full border border-[#CFD9E7] shadow-sm text-xs font-black text-indigoInk">
+                <i class="fa-solid fa-coins text-gilded mr-1.5"></i>
+                持有 <span id="card-user-coins" class="font-black text-cinnabar mx-1">--</span> 點
+              </div>
+              <button id="open-recycle-btn" class="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 font-black text-xs rounded-xl border border-amber-300 transition cursor-pointer shadow-sm">
+                <i class="fa-solid fa-recycle mr-1"></i>多餘卡換點 (<span id="recycle-excess-count">0</span>張)
+              </button>
+              <button id="card-back-btn" class="px-3.5 py-2 bg-white/90 hover:bg-paperDark text-indigoInk font-bold text-xs rounded-xl border border-[#CFD9E7] transition cursor-pointer">
+                ← 返回大廳
+              </button>
             </div>
+          </div>
+        </section>
 
-            <!-- 🔍 卡牌放大檢視 Modal 彈跳視窗（z-[60] 確保在抽卡舞台之上） -->
-            <div id="card-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
-                <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full p-6 space-y-4 relative shadow-2xl" style="color: #f8fafc;">
-                    <button id="modal-close-btn" class="absolute top-4 right-4 w-8 h-8 bg-slate-800 hover:bg-slate-700 rounded-full flex items-center justify-center font-bold text-slate-400 hover:text-white transition cursor-pointer">✕</button>
+        <!-- 🎯 抽卡工坊（當季常駐混池 ＋ 節慶限定獨立池切換） -->
+        <section id="card-pool-studio" class="academy-card p-4 sm:p-5 space-y-4">
+          <div id="pool-switcher-tabs" class="flex flex-wrap items-center gap-2"></div>
+          <div id="pool-active-panel" class="rounded-2xl border border-[#DCE5F0] bg-[#FAFBFD] p-4 sm:p-5 space-y-3.5">
+            <p class="text-xs font-bold text-mutedText">正在載入當季卡池資訊...</p>
+          </div>
+        </section>
 
-                    <div class="flex items-center justify-between">
-                        <span id="modal-card-id" class="font-mono text-xs font-bold text-purple-400">--</span>
-                        <span id="modal-card-rarity" class="px-2.5 py-0.5 rounded text-xs font-black border">--</span>
-                    </div>
-
-                    <div class="w-full aspect-[3/4] bg-slate-950 rounded-2xl overflow-hidden flex items-center justify-center border border-slate-800 shadow-inner relative">
-                        <img id="modal-card-img" src="" alt="" class="w-full h-full object-cover hidden">
-                        <div id="modal-card-placeholder" class="text-5xl text-slate-600 hidden">🔒</div>
-                        <span id="modal-card-count" class="absolute top-3 right-3 px-3 py-1 bg-purple-600 text-white rounded-full text-xs font-black shadow hidden">持有 x1</span>
-                    </div>
-
-                    <div class="space-y-1 text-center">
-                        <h3 id="modal-card-name" class="font-black text-xl text-slate-100">--</h3>
-                        <p id="modal-card-category" class="text-xs text-slate-400">--</p>
-                    </div>
-
-                    <div class="bg-slate-950/60 p-3.5 rounded-xl border border-slate-800 text-xs text-slate-300 leading-relaxed min-h-[60px]" id="modal-card-desc">
-                        尚無卡牌說明。
-                    </div>
-                </div>
+        <!-- 📚 系列切換列（預設進場只載入第 1 系列 13 張） -->
+        <section class="academy-card p-3 sm:p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-black text-indigoInk"><i class="fa-solid fa-book-open text-cinnabar mr-1"></i>選擇圖鑑系列</span>
+              <span id="series-scope-hint" class="text-[11px] font-bold text-mutedText">每次僅顯示所選系列，流暢省流量</span>
             </div>
+            <div class="flex items-center gap-1.5">
+              <button id="tab-scope-current" class="px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer bg-indigoInk text-white">當季開放</button>
+              <button id="tab-scope-archived" class="px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer bg-white border border-[#CFD9E7] text-mutedText hover:text-indigoInk hidden">🏛️ 歷屆典藏 (<span id="archived-owned-series-count">0</span>)</button>
+            </div>
+          </div>
+          <div id="card-series-tabs" class="flex flex-wrap items-center gap-2">
+            <span class="px-3 py-1.5 text-xs text-mutedText font-bold">載入系列中...</span>
+          </div>
+        </section>
+
+        <!-- 🖼️ 當前選定系列的 13 張圖鑑展示區 -->
+        <section class="academy-card p-4 sm:p-6 space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#E9EFF6]">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 id="card-stats-title" class="font-serif font-black text-lg sm:text-xl text-indigoInk">載入中...</h3>
+                <span id="card-series-status-badge" class="text-[11px] font-black px-2.5 py-0.5 rounded-full border"></span>
+              </div>
+              <p id="card-series-desc" class="text-xs text-mutedText font-medium"></p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="card-collection-progress" class="text-xs font-black text-indigoInk bg-slate-100 px-3 py-1 rounded-full border border-slate-200">一般卡 0 / 12</span>
+              <span id="card-secret-progress" class="text-xs font-black text-amber-800 bg-amber-50 px-3 py-1 rounded-full border border-amber-300">🔒 隱藏卡未解鎖</span>
+            </div>
+          </div>
+
+          <!-- 卡片網格：手機 2 張、桌機 4 張一列 -->
+          <div id="card-grid-container" class="grid grid-cols-2 md:grid-cols-4 gap-3.5 sm:gap-4 pt-1">
+            <p class="text-mutedText text-center col-span-full py-8 font-bold">正在載入卡牌資料...</p>
+          </div>
+        </section>
+      </div>
+
+      <!-- 🎁 抽卡互動舞台 Modal（同時支援單抽 1 張與 1 包 3 張） -->
+      <div id="gacha-modal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 hidden flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-slate-900 border border-amber-500/40 rounded-3xl max-w-3xl w-full p-5 sm:p-8 space-y-5 relative shadow-2xl my-auto" style="color: #f8fafc;">
+          <div class="text-center space-y-1">
+            <h3 id="gacha-stage-title" class="text-xl sm:text-2xl font-black text-amber-300">🎒 召喚卡包中...</h3>
+            <p id="gacha-stage-hint" class="text-xs sm:text-sm text-slate-400">能量正在聚集，準備揭曉新卡牌！</p>
+          </div>
+
+          <div id="gacha-bag-stage" class="py-10 flex flex-col items-center justify-center space-y-4">
+            <div class="gacha-bag-anim w-36 h-44 rounded-3xl bg-gradient-to-br from-amber-500 via-rose-600 to-indigo-700 p-1 shadow-2xl flex items-center justify-center">
+              <div class="w-full h-full bg-slate-950/85 rounded-[20px] flex flex-col items-center justify-center space-y-2 border border-amber-400/30">
+                <span id="gacha-bag-emoji" class="text-5xl">🎁</span>
+                <span id="gacha-bag-label" class="text-xs font-black tracking-widest text-amber-300">MYSTERY PACK</span>
+              </div>
+            </div>
+            <span id="gacha-bag-sub" class="text-xs font-bold text-amber-300 animate-pulse">✨ 正在開啟卡包...</span>
+          </div>
+
+          <div id="gacha-cards-stage" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5"></div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
+            <span id="gacha-flip-counter" class="text-xs font-bold text-slate-400"></span>
+            <div class="flex items-center gap-2">
+              <button id="gacha-flip-all-btn" class="hidden px-4 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 font-black text-xs rounded-xl transition cursor-pointer">
+                ✨ 全部翻開
+              </button>
+              <button id="gacha-finish-btn" class="px-6 py-2.5 bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-xs rounded-xl transition cursor-pointer disabled:cursor-not-allowed" disabled>
+                完成並收入圖鑑
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 🔍 卡牌放大檢視 Modal -->
+      <div id="card-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 relative shadow-2xl" style="color: #f8fafc;">
+          <button id="modal-close-btn" class="absolute top-4 right-4 w-8 h-8 bg-slate-800 hover:bg-slate-700 rounded-full flex items-center justify-center font-bold text-slate-400 hover:text-white transition cursor-pointer">✕</button>
+
+          <div class="flex items-center justify-between pr-8">
+            <span id="modal-card-id" class="font-mono text-xs font-bold text-amber-300">--</span>
+            <span id="modal-card-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-black border">--</span>
+          </div>
+
+          <div class="w-full aspect-[3/4] bg-slate-950 rounded-2xl overflow-hidden flex items-center justify-center border border-slate-800 shadow-inner relative">
+            <img id="modal-card-img" src="" alt="" class="w-full h-full object-cover hidden">
+            <div id="modal-card-placeholder" class="text-center px-6 space-y-2 hidden">
+              <div class="text-5xl">🔒</div>
+              <p id="modal-card-lock-note" class="text-xs font-bold text-slate-400"></p>
+            </div>
+            <span id="modal-card-count" class="absolute top-3 right-3 px-3 py-1 bg-indigo-600 text-white rounded-full text-xs font-black shadow hidden">持有 x1</span>
+          </div>
+
+          <div class="space-y-1 text-center">
+            <h3 id="modal-card-name" class="font-black text-xl text-slate-100">--</h3>
+            <p id="modal-card-category" class="text-xs text-slate-400">--</p>
+          </div>
+
+          <p id="modal-card-desc" class="text-xs sm:text-sm text-slate-300 bg-slate-950/80 p-3.5 rounded-xl border border-slate-800 leading-relaxed min-h-[56px]">--</p>
+
+          <div id="modal-card-actions" class="flex flex-wrap items-center justify-between gap-2 pt-1"></div>
+        </div>
+      </div>
+
+      <!-- ♻️ 多餘重複卡半價回收 Modal -->
+      <div id="recycle-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white border border-[#CFD9E7] rounded-3xl max-w-2xl w-full p-5 sm:p-6 space-y-4 relative shadow-2xl my-auto">
+          <div class="flex items-start justify-between gap-3 pb-3 border-b border-[#E9EFF6]">
+            <div>
+              <h3 class="font-serif font-black text-lg text-indigoInk">♻️ 多餘重複卡半價回收</h3>
+              <p id="recycle-rule-note" class="text-xs text-mutedText font-bold mt-0.5">每張多餘重複卡可半價換回 +25 點（自動保護每種至少保留 1 張，絕不誤賣！）</p>
+            </div>
+            <button id="recycle-close-btn" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-black cursor-pointer">✕</button>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs">
+            <span id="recycle-summary-text" class="font-black text-amber-900">已選取 0 張 ＝ 換回 +0 點</span>
+            <div class="flex items-center gap-2">
+              <button id="recycle-select-all-btn" class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black cursor-pointer">一鍵全選多餘卡</button>
+              <button id="recycle-clear-btn" class="px-3 py-1 rounded-lg bg-white border border-amber-300 text-amber-800 font-black cursor-pointer">清除</button>
+            </div>
+          </div>
+
+          <div id="recycle-list-container" class="max-h-[46vh] overflow-y-auto space-y-2 pr-1"></div>
+
+          <div class="flex items-center justify-end gap-2 pt-3 border-t border-[#E9EFF6]">
+            <button id="recycle-cancel-btn" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer">取消</button>
+            <button id="recycle-confirm-btn" class="px-5 py-2.5 rounded-xl bg-cinnabar hover:bg-cinnabarHover disabled:bg-slate-300 text-white font-black text-xs shadow cursor-pointer disabled:cursor-not-allowed" disabled>
+              確認回收換點
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // 初始化 Firebase
+    if (!firebase.apps.length) {
+      firebase.initializeApp({
+        databaseURL: "https://chtreadingcompre-default-rtdb.firebaseio.com/"
+      });
+    }
+    const db = firebase.database();
+
+    // DOM 參照
+    const coinsDisplay = container.querySelector("#card-user-coins");
+    const heroSeasonBadge = container.querySelector("#card-hero-season-badge");
+    const recycleExcessCountEl = container.querySelector("#recycle-excess-count");
+    const poolSwitcherTabs = container.querySelector("#pool-switcher-tabs");
+    const poolActivePanel = container.querySelector("#pool-active-panel");
+    const tabScopeCurrent = container.querySelector("#tab-scope-current");
+    const tabScopeArchived = container.querySelector("#tab-scope-archived");
+    const archivedOwnedCountEl = container.querySelector("#archived-owned-series-count");
+    const seriesTabsEl = container.querySelector("#card-series-tabs");
+    const statsTitle = container.querySelector("#card-stats-title");
+    const seriesStatusBadge = container.querySelector("#card-series-status-badge");
+    const seriesDescEl = container.querySelector("#card-series-desc");
+    const collectionProgressEl = container.querySelector("#card-collection-progress");
+    const secretProgressEl = container.querySelector("#card-secret-progress");
+    const gridContainer = container.querySelector("#card-grid-container");
+
+    // 抽卡舞台 Modal DOM
+    const gachaModal = container.querySelector("#gacha-modal");
+    const gachaStageTitle = container.querySelector("#gacha-stage-title");
+    const gachaStageHint = container.querySelector("#gacha-stage-hint");
+    const gachaBagStage = container.querySelector("#gacha-bag-stage");
+    const gachaBagEmoji = container.querySelector("#gacha-bag-emoji");
+    const gachaBagLabel = container.querySelector("#gacha-bag-label");
+    const gachaBagSub = container.querySelector("#gacha-bag-sub");
+    const gachaCardsStage = container.querySelector("#gacha-cards-stage");
+    const gachaFlipCounter = container.querySelector("#gacha-flip-counter");
+    const gachaFlipAllBtn = container.querySelector("#gacha-flip-all-btn");
+    const gachaFinishBtn = container.querySelector("#gacha-finish-btn");
+
+    // 單卡詳情 Modal DOM
+    const cardModal = container.querySelector("#card-modal");
+    const modalCardId = container.querySelector("#modal-card-id");
+    const modalCardBadge = container.querySelector("#modal-card-badge");
+    const modalCardImg = container.querySelector("#modal-card-img");
+    const modalCardPlaceholder = container.querySelector("#modal-card-placeholder");
+    const modalCardLockNote = container.querySelector("#modal-card-lock-note");
+    const modalCardCount = container.querySelector("#modal-card-count");
+    const modalCardName = container.querySelector("#modal-card-name");
+    const modalCardCategory = container.querySelector("#modal-card-category");
+    const modalCardDesc = container.querySelector("#modal-card-desc");
+    const modalCardActions = container.querySelector("#modal-card-actions");
+
+    // 回收 Modal DOM
+    const recycleModal = container.querySelector("#recycle-modal");
+    const recycleRuleNote = container.querySelector("#recycle-rule-note");
+    const recycleSummaryText = container.querySelector("#recycle-summary-text");
+    const recycleListContainer = container.querySelector("#recycle-list-container");
+    const recycleConfirmBtn = container.querySelector("#recycle-confirm-btn");
+
+    container.querySelector("#card-back-btn").onclick = () => {
+      window.location.hash = "home";
+    };
+    container.querySelector("#modal-close-btn").onclick = () => cardModal.classList.add("hidden");
+    cardModal.onclick = (e) => {
+      if (e.target === cardModal) cardModal.classList.add("hidden");
+    };
+    const closeRecycleModal = () => recycleModal.classList.add("hidden");
+    container.querySelector("#recycle-close-btn").onclick = closeRecycleModal;
+    container.querySelector("#recycle-cancel-btn").onclick = closeRecycleModal;
+    recycleModal.onclick = (e) => {
+      if (e.target === recycleModal) closeRecycleModal();
+    };
+
+    // 狀態
+    let allCardsMeta = {};
+    let cardSetsMap = {};
+    let seriesList = [];
+    let pools = evaluateSeasonPools([]);
+    let userCards = {};
+    let userCoins = 0;
+
+    // 抽卡工坊當前選中卡池：{ mode: 'season' } 或 { mode: 'event', category: '聖誕佳節' }
+    let activeDrawTarget = { mode: "season", category: "" };
+    // 圖鑑頁籤範圍：'current'（當季開放＋節慶）| 'archived'（歷屆典藏）
+    let activeScope = "current";
+    // 當前選定顯示的系列名稱（預設進場只顯示第 1 個系列 13 張！）
+    let activeSeriesCategory = "";
+
+    let gachaTimers = [];
+    let lastDrawnCards = [];
+    let isCollecting = false;
+    let isDrawing = false;
+    let recycleDraft = {};
+
+    const getRuleNum = (key, fb) => (store?.getRule ? Number(store.getRule(key, fb)) : fb);
+
+    function clearGachaTimers() {
+      gachaTimers.forEach((id) => clearTimeout(id));
+      gachaTimers = [];
+    }
+
+    function getValidCardMap() {
+      const map = new Map();
+      seriesList.forEach((s) => s.cards.forEach((c) => map.set(c.id, { card: c, series: s })));
+      return map;
+    }
+
+    function computeExcessStats() {
+      const cardMap = getValidCardMap();
+      const items = [];
+      let totalExcess = 0;
+      Object.entries(userCards || {}).forEach(([id, rawCnt]) => {
+        const cnt = Math.floor(Number(rawCnt || 0));
+        if (cnt < 2) return;
+        const found = cardMap.get(id);
+        if (!found) return;
+        const maxRecycle = cnt - 1;
+        totalExcess += maxRecycle;
+        items.push({
+          id,
+          card: found.card,
+          series: found.series,
+          owned: cnt,
+          maxRecycle
+        });
+      });
+      items.sort((a, b) => a.series.sortOrder - b.series.sortOrder || a.card.indexInSeries - b.card.indexInSeries);
+      return { items, totalExcess };
+    }
+
+    function updateHeaderCoinsAndExcess() {
+      coinsDisplay.textContent = userCoins;
+      const { totalExcess } = computeExcessStats();
+      recycleExcessCountEl.textContent = totalExcess;
+    }
+
+    function rebuildCatalogAndPools() {
+      seriesList = buildSeriesCatalog(allCardsMeta, cardSetsMap);
+      pools = evaluateSeasonPools(seriesList, getTaipeiDateKey());
+
+      // 若選中的 event 池已不存在，退回當季常駐混池
+      if (activeDrawTarget.mode === "event") {
+        const exists = pools.activeEventSeries.some((s) => s.category === activeDrawTarget.category);
+        if (!exists) activeDrawTarget = { mode: "season", category: "" };
+      }
+
+      // 預設進場只留第一個系列（當季常駐第 1 套；若無則第一個節慶；再無則全部第一個）
+      const currentTabSeries = [...pools.activeSeasonSeries, ...pools.activeEventSeries];
+      const archivedOwnedSeries = [...pools.archivedSeries, ...pools.giftSeries].filter((s) =>
+        s.cards.some((c) => Number(userCards[c.id] || 0) > 0)
+      );
+
+      if (activeScope === "archived" && archivedOwnedSeries.length === 0) {
+        activeScope = "current";
+      }
+
+      const poolForScope = activeScope === "archived" ? archivedOwnedSeries : currentTabSeries;
+      if (!activeSeriesCategory || !poolForScope.some((s) => s.category === activeSeriesCategory)) {
+        activeSeriesCategory = poolForScope[0]?.category || seriesList[0]?.category || "";
+      }
+
+      // Hero 季期徽章
+      const daysText = typeof pools.seasonDaysLeft === "number" ? `・剩餘 ${pools.seasonDaysLeft} 天` : "";
+      const eventHint = pools.activeEventSeries.length > 0
+        ? ` ＋ 🎄 ${pools.activeEventSeries.map((e) => e.category).join("、")}`
+        : "";
+      heroSeasonBadge.textContent = `✨ ${pools.seasonLabel}（${pools.activeSeasonSeries.length} 套混池${daysText}）${eventHint}`;
+
+      // 歷屆典藏按鈕顯示控制
+      archivedOwnedCountEl.textContent = archivedOwnedSeries.length;
+      if (archivedOwnedSeries.length > 0) {
+        tabScopeArchived.classList.remove("hidden");
+      } else {
+        tabScopeArchived.classList.add("hidden");
+      }
+
+      updateHeaderCoinsAndExcess();
+      renderPoolStudio();
+      renderSeriesTabs();
+      renderActiveSeriesGrid();
+    }
+
+    function renderPoolStudio() {
+      const unlockNeed = getRuleNum("secret_card_unlock_count", 12);
+      const secretWeight = getRuleNum("secret_card_weight", 5);
+      const singleCost = getRuleNum("gacha_single_cost", 50);
+      const defaultPackCost = getRuleNum("gacha_pack_cost", 140);
+      const defaultPackSize = getRuleNum("gacha_pack_size", 3);
+
+      // 1. 切換按鈕（當季常駐混池 + 各檔期內節慶獨立池）
+      poolSwitcherTabs.innerHTML = "";
+
+      const seasonBtn = document.createElement("button");
+      const isSeasonSelected = activeDrawTarget.mode === "season";
+      seasonBtn.type = "button";
+      seasonBtn.className = isSeasonSelected
+        ? "px-4 py-2 rounded-xl text-xs sm:text-sm font-black bg-indigoInk text-white shadow cursor-pointer"
+        : "px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-[#CFD9E7] text-indigoInk hover:bg-paperDark cursor-pointer";
+      const sDays = typeof pools.seasonDaysLeft === "number" ? `・剩 ${pools.seasonDaysLeft} 天` : "";
+      seasonBtn.textContent = `✨ ${pools.seasonLabel}・混池（${pools.activeSeasonSeries.length} 套${sDays}）`;
+      seasonBtn.onclick = () => {
+        activeDrawTarget = { mode: "season", category: "" };
+        if (pools.activeSeasonSeries.length > 0) {
+          activeScope = "current";
+          if (!pools.activeSeasonSeries.some((s) => s.category === activeSeriesCategory)) {
+            activeSeriesCategory = pools.activeSeasonSeries[0].category;
+          }
+        }
+        renderPoolStudio();
+        renderSeriesTabs();
+        renderActiveSeriesGrid();
+      };
+      poolSwitcherTabs.appendChild(seasonBtn);
+
+      pools.activeEventSeries.forEach((ev) => {
+        const isEvSelected = activeDrawTarget.mode === "event" && activeDrawTarget.category === ev.category;
+        const evBtn = document.createElement("button");
+        evBtn.type = "button";
+        evBtn.className = isEvSelected
+          ? "px-4 py-2 rounded-xl text-xs sm:text-sm font-black bg-cinnabar text-white shadow cursor-pointer"
+          : "px-4 py-2 rounded-xl text-xs sm:text-sm font-black bg-rose-50 border border-rose-300 text-cinnabar hover:bg-rose-100 cursor-pointer";
+        const eDays = typeof ev.daysLeft === "number" ? `・剩 ${ev.daysLeft} 天` : "";
+        evBtn.textContent = `🎄 ${ev.category}（限時獨立池${eDays}）`;
+        evBtn.onclick = () => {
+          activeDrawTarget = { mode: "event", category: ev.category };
+          activeScope = "current";
+          activeSeriesCategory = ev.category;
+          renderPoolStudio();
+          renderSeriesTabs();
+          renderActiveSeriesGrid();
+        };
+        poolSwitcherTabs.appendChild(evBtn);
+      });
+
+      // 2. 當前卡池詳情與抽卡按鈕
+      const isEvent = activeDrawTarget.mode === "event";
+      const activeEventObj = isEvent
+        ? pools.activeEventSeries.find((s) => s.category === activeDrawTarget.category)
+        : null;
+
+      const weighted = buildWeightedDrawPool({
+        mode: isEvent ? "event" : "season",
+        eventCategory: activeEventObj?.category || "",
+        pools,
+        userCards,
+        unlockNeed,
+        secretWeight
+      });
+
+      const packCost = isEvent && activeEventObj?.packCost > 0 ? activeEventObj.packCost : defaultPackCost;
+      const packSize = isEvent && activeEventObj?.packSize > 0 ? activeEventObj.packSize : defaultPackSize;
+      const evSingleCost = isEvent && activeEventObj?.packCost > 0
+        ? Math.max(10, Math.round((activeEventObj.packCost / Math.max(1, packSize)) * 1.07 / 5) * 5)
+        : singleCost;
+      const actualSingleCost = isEvent && activeEventObj?.packCost === defaultPackCost ? singleCost : (isEvent ? evSingleCost : singleCost);
+
+      const unlockedSecretCount = weighted.unlockedSecretCards.length;
+      const targetNames = weighted.targetSeries.map((s) => s.category);
+      const regularPoolSize = weighted.entries.filter((e) => !e.isSecret).length;
+
+      const secretBannerHtml = unlockedSecretCount > 0
+        ? `<div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-black">
+             🔓 已解鎖 ${unlockedSecretCount} 張隱藏卡進本池（${secretWeight}× 權重・抽過不重複）：${escapeHtml(weighted.unlockedSecretCards.map((c) => c.name).join("、"))}
+           </div>`
+        : `<div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-xs font-bold">
+             🔒 任一系列集滿前 ${unlockNeed} 張一般卡，即自動解鎖該系列第 13 張隱藏卡（${secretWeight}× 機率）
+           </div>`;
+
+      poolActivePanel.className = isEvent
+        ? "rounded-2xl border-2 border-rose-300 bg-gradient-to-br from-rose-50 via-white to-amber-50 p-4 sm:p-5 space-y-3.5"
+        : "rounded-2xl border border-[#DCE5F0] bg-[#FAFBFD] p-4 sm:p-5 space-y-3.5";
+
+      poolActivePanel.innerHTML = `
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="font-serif font-black text-base sm:text-lg ${isEvent ? "text-cinnabar" : "text-indigoInk"}">
+                ${isEvent ? `🎄 限時特別卡池：${escapeHtml(activeEventObj.category)}` : `✨ ${escapeHtml(pools.seasonLabel)}・常駐混池`}
+              </h2>
+              ${
+                isEvent && activeEventObj?.seasonEnd
+                  ? `<span class="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-rose-100 text-cinnabar border border-rose-300">檔期至 ${escapeHtml(activeEventObj.seasonEnd)}${typeof activeEventObj.daysLeft === "number" ? `（剩 ${activeEventObj.daysLeft} 天）` : ""}</span>`
+                  : typeof pools.seasonDaysLeft === "number"
+                    ? `<span class="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigoInk border border-indigo-200">本季剩餘 ${pools.seasonDaysLeft} 天</span>`
+                    : ""
+              }
+            </div>
+            <p class="text-xs text-mutedText font-medium leading-relaxed">
+              ${
+                isEvent
+                  ? `${escapeHtml(activeEventObj.description || "限時節慶專屬系列")}（100% 只抽本系列，共 ${regularPoolSize} 張一般卡＋隱藏卡彩蛋）`
+                  : `本季收錄 <strong>${targetNames.length} 套系列</strong>（共 ${regularPoolSize} 張一般卡混池）：${escapeHtml(targetNames.join("、"))}`
+              }
+            </p>
+            <div>${secretBannerHtml}</div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button id="btn-draw-single" type="button" class="px-4 py-2.5 rounded-xl bg-white hover:bg-paperDark border-2 border-indigoInk text-indigoInk font-black text-xs sm:text-sm transition cursor-pointer shadow-sm">
+              🎴 單抽 1 張（${actualSingleCost} 點）
+            </button>
+            <button id="btn-draw-pack" type="button" class="px-5 py-2.5 rounded-xl ${isEvent ? "bg-cinnabar hover:bg-cinnabarHover" : "bg-indigoInk hover:bg-indigoLight"} text-white font-black text-xs sm:text-sm transition cursor-pointer shadow btn-storybook">
+              🎁 抽 1 包 ${packSize} 張（${packCost} 點・不重複）
+            </button>
+          </div>
+        </div>
+      `;
+
+      poolActivePanel.querySelector("#btn-draw-single").onclick = () =>
+        executeDraw({ drawCount: 1, cost: actualSingleCost, noDuplicateInPack: false });
+      poolActivePanel.querySelector("#btn-draw-pack").onclick = () =>
+        executeDraw({ drawCount: packSize, cost: packCost, noDuplicateInPack: true });
+    }
+
+    function renderSeriesTabs() {
+      const unlockNeed = getRuleNum("secret_card_unlock_count", 12);
+      const currentTabSeries = [...pools.activeSeasonSeries, ...pools.activeEventSeries];
+      const archivedOwnedSeries = [...pools.archivedSeries, ...pools.giftSeries].filter((s) =>
+        s.cards.some((c) => Number(userCards[c.id] || 0) > 0)
+      );
+
+      // 更新範圍按鈕樣式
+      tabScopeCurrent.className = activeScope === "current"
+        ? "px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer bg-indigoInk text-white"
+        : "px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer bg-white border border-[#CFD9E7] text-mutedText hover:text-indigoInk";
+      tabScopeArchived.className = `${archivedOwnedSeries.length === 0 ? "hidden " : ""}px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer ${
+        activeScope === "archived"
+          ? "bg-amber-600 text-white"
+          : "bg-white border border-amber-300 text-amber-800 hover:bg-amber-50"
+      }`;
+
+      const list = activeScope === "archived" ? archivedOwnedSeries : currentTabSeries;
+      seriesTabsEl.innerHTML = "";
+
+      if (list.length === 0) {
+        seriesTabsEl.innerHTML = `<span class="text-xs font-bold text-mutedText px-2 py-1">目前此分類尚無系列</span>`;
+        return;
+      }
+
+      list.forEach((series) => {
+        const prog = getSeriesProgress(series, userCards, unlockNeed);
+        const isActive = activeSeriesCategory === series.category;
+        const isEv = series.poolStatus === "active_event";
+        const badgeText = prog.isCompleted
+          ? `👑 ${prog.totalOwned}/${prog.totalCards}`
+          : prog.secretUnlocked
+            ? `🔓 ${prog.ownedRegular}/${prog.regularTotal}`
+            : `${prog.ownedRegular}/${prog.regularTotal}`;
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = isActive
+          ? `px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer shadow-sm ${isEv ? "bg-cinnabar text-white" : "bg-indigoInk text-white"}`
+          : `px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
+              isEv
+                ? "bg-rose-50 border-rose-300 text-cinnabar hover:bg-rose-100"
+                : "bg-white border-[#CFD9E7] text-indigoInk hover:bg-paperDark"
+            }`;
+        btn.textContent = `${isEv ? "🎄 " : ""}${series.category} (${badgeText})`;
+        btn.onclick = () => {
+          activeSeriesCategory = series.category;
+          renderSeriesTabs();
+          renderActiveSeriesGrid();
+        };
+        seriesTabsEl.appendChild(btn);
+      });
+    }
+
+    tabScopeCurrent.onclick = () => {
+      activeScope = "current";
+      const list = [...pools.activeSeasonSeries, ...pools.activeEventSeries];
+      if (list.length > 0 && !list.some((s) => s.category === activeSeriesCategory)) {
+        activeSeriesCategory = list[0].category;
+      }
+      renderSeriesTabs();
+      renderActiveSeriesGrid();
+    };
+    tabScopeArchived.onclick = () => {
+      activeScope = "archived";
+      const list = [...pools.archivedSeries, ...pools.giftSeries].filter((s) =>
+        s.cards.some((c) => Number(userCards[c.id] || 0) > 0)
+      );
+      if (list.length > 0 && !list.some((s) => s.category === activeSeriesCategory)) {
+        activeSeriesCategory = list[0].category;
+      }
+      renderSeriesTabs();
+      renderActiveSeriesGrid();
+    };
+
+    function renderActiveSeriesGrid() {
+      const unlockNeed = getRuleNum("secret_card_unlock_count", 12);
+      const series = seriesList.find((s) => s.category === activeSeriesCategory);
+      gridContainer.innerHTML = "";
+
+      if (!series) {
+        statsTitle.textContent = "尚無可顯示的卡牌系列";
+        seriesDescEl.textContent = "";
+        gridContainer.innerHTML = `<p class="text-mutedText text-center col-span-full py-10 font-bold">請確認雲端已完成 cards_meta 與 card_sets 同步。</p>`;
+        return;
+      }
+
+      const prog = getSeriesProgress(series, userCards, unlockNeed);
+      const poolSeriesObj =
+        pools.activeSeasonSeries.find((s) => s.category === series.category) ||
+        pools.activeEventSeries.find((s) => s.category === series.category) ||
+        pools.archivedSeries.find((s) => s.category === series.category) ||
+        series;
+
+      statsTitle.textContent = `${poolSeriesObj.poolStatus === "active_event" ? "🎄 " : ""}${series.category}（共 ${series.totalCount} 張）`;
+      seriesDescEl.textContent = series.description || "";
+
+      if (poolSeriesObj.poolStatus === "active_event") {
+        seriesStatusBadge.className = "text-[11px] font-black px-2.5 py-0.5 rounded-full bg-rose-50 text-cinnabar border border-rose-300";
+        seriesStatusBadge.textContent = `限時限定池${typeof poolSeriesObj.daysLeft === "number" ? `・剩 ${poolSeriesObj.daysLeft} 天` : ""}`;
+      } else if (poolSeriesObj.poolStatus === "active_season") {
+        seriesStatusBadge.className = "text-[11px] font-black px-2.5 py-0.5 rounded-full bg-emerald-50 text-jade border border-emerald-300";
+        seriesStatusBadge.textContent = `${series.seasonLabel || "當季"}開放中`;
+      } else {
+        seriesStatusBadge.className = "text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300";
+        seriesStatusBadge.textContent = "🏛️ 休季典藏（暫停抽卡・一般卡仍可交換）";
+      }
+
+      collectionProgressEl.textContent = `一般卡 ${prog.ownedRegular} / ${prog.regularTotal}`;
+      if (prog.secretTotal === 0) {
+        secretProgressEl.classList.add("hidden");
+      } else {
+        secretProgressEl.classList.remove("hidden");
+        if (prog.allSecretOwned) {
+          secretProgressEl.className = "text-xs font-black text-amber-950 bg-amber-200 px-3 py-1 rounded-full border border-amber-400";
+          secretProgressEl.textContent = "👑 隱藏卡已典藏（不可交換）";
+        } else if (prog.secretUnlocked) {
+          secretProgressEl.className = "text-xs font-black text-emerald-900 bg-emerald-100 px-3 py-1 rounded-full border border-emerald-300";
+          secretProgressEl.textContent = `🔓 隱藏卡已解鎖（${getRuleNum("secret_card_weight", 5)}× 機率抽卡中）`;
+        } else {
+          secretProgressEl.className = "text-xs font-black text-amber-800 bg-amber-50 px-3 py-1 rounded-full border border-amber-300";
+          secretProgressEl.textContent = `🔒 隱藏卡鎖定（需集滿 ${prog.requiredToUnlock} 張一般卡）`;
+        }
+      }
+
+      const cardBackUrl = series.cardBackUrl || DEFAULT_CARD_BACK_URL;
+
+      // 依序渲染 12 張一般卡 + 第 13 張隱藏卡（壓軸金框！）
+      series.cards.forEach((card) => {
+        const count = Math.floor(Number(userCards[card.id] || 0));
+        const isOwned = count > 0;
+        const isSecret = Boolean(card.isSecret);
+        const fastSrc = getFastImageSrc(card.imageUrl);
+
+        const cardEl = document.createElement("div");
+        cardEl.className = isSecret
+          ? `rounded-2xl overflow-hidden flex flex-col border-2 transition-all cursor-pointer ${
+              isOwned
+                ? "border-amber-400 bg-gradient-to-b from-amber-50 to-white secret-gold-glow hover:-translate-y-1"
+                : prog.secretUnlocked
+                  ? "border-amber-400 bg-amber-50/70 hover:-translate-y-0.5"
+                  : "border-dashed border-amber-300 bg-slate-50 opacity-90"
+            }`
+          : `rounded-2xl overflow-hidden flex flex-col border transition-all cursor-pointer ${
+              isOwned
+                ? "border-[#CFD9E7] bg-white hover:border-cinnabar hover:-translate-y-1 shadow-sm"
+                : "border-[#E3EAF3] bg-[#F7F9FC] opacity-80 hover:opacity-100"
+            }`;
+
+        const badgeHtml = isSecret
+          ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black ${
+              isOwned
+                ? "bg-amber-400 text-amber-950"
+                : prog.secretUnlocked
+                  ? "bg-emerald-500 text-white"
+                  : "bg-slate-700 text-amber-300"
+            }">${isOwned ? "👑 隱藏卡" : prog.secretUnlocked ? "🔓 已解鎖 5×" : "🔒 隱藏卡"}</span>`
+          : `<span class="text-[10px] font-mono font-bold text-mutedText">${String(card.indexInSeries).padStart(2, "0")}/${String(series.regularCards.length).padStart(2, "0")}</span>`;
+
+        cardEl.innerHTML = `
+          <div class="w-full aspect-[3/4] relative overflow-hidden flex items-center justify-center ${isSecret && !isOwned ? "bg-gradient-to-br from-slate-900 via-indigo-950 to-amber-950" : "bg-slate-100"}">
+            ${
+              isOwned
+                ? `<img src="${escapeHtml(fastSrc)}" alt="${escapeHtml(card.name)}" loading="lazy" class="w-full h-full object-cover" />`
+                : isSecret
+                  ? `<div class="text-center px-3 space-y-2">
+                       <div class="text-4xl">${prog.secretUnlocked ? "✨" : "🔒"}</div>
+                       <p class="text-[11px] font-black ${prog.secretUnlocked ? "text-amber-300" : "text-slate-300"} leading-snug">
+                         ${prog.secretUnlocked ? "終極隱藏卡已解鎖！<br>抽卡享 5× 機率" : `集滿 ${prog.requiredToUnlock} 張一般卡<br>解鎖第 13 張隱藏卡`}
+                       </p>
+                     </div>`
+                  : `<div class="w-full h-full relative flex items-center justify-center bg-slate-900">
+                       <img src="${escapeHtml(getFastImageSrc(cardBackUrl))}" alt="尚未獲得" loading="lazy" class="w-full h-full object-cover opacity-30 grayscale" />
+                       <div class="absolute inset-0 flex flex-col items-center justify-center gap-1">
+                         <span class="text-2xl opacity-80">🔒</span>
+                         <span class="text-[10px] font-black text-slate-200 bg-slate-900/75 px-2 py-0.5 rounded-full">尚未獲得</span>
+                       </div>
+                     </div>`
+            }
+            ${
+              isOwned
+                ? `<span class="absolute top-2 right-2 px-2 py-0.5 ${isSecret ? "bg-amber-500 text-slate-950" : "bg-indigoInk/90 text-white"} rounded-full text-[11px] font-black shadow">×${count}</span>`
+                : ""
+            }
+            <div class="absolute top-2 left-2">${badgeHtml}</div>
+          </div>
+
+          <div class="p-2.5 sm:p-3 flex flex-col justify-between flex-grow">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-mono text-[10px] font-bold ${isSecret ? "text-amber-700" : "text-mutedText"}">${escapeHtml(card.id)}</span>
+              ${isSecret ? `<span class="text-[10px] font-black text-rose-700">不可交換</span>` : count >= 2 ? `<span class="text-[10px] font-black text-amber-700">可換卡/換點</span>` : ""}
+            </div>
+            <h4 class="font-black text-xs sm:text-sm truncate mt-0.5 ${isOwned ? "text-indigoInk" : "text-slate-400"}">
+              ${isOwned ? escapeHtml(card.name) : isSecret ? "？？？神秘隱藏卡" : escapeHtml(card.name)}
+            </h4>
+          </div>
         `;
 
-        container.querySelector("#card-back-btn").onclick = () => {
-            window.location.hash = "lobby";
-        };
-
-        if (!firebase.apps.length) {
-            firebase.initializeApp({
-                databaseURL: "https://chtreadingcompre-default-rtdb.firebaseio.com/"
-            });
-        }
-        const db = firebase.database();
-
-        let allCardsMeta = {};
-        let userCards = {};
-        let userCoins = 0;
-        let activeCategory = "";
-        let lastDrawnCards = [];
-        let gachaTimers = [];
-        let isCollecting = false;
-
-        const coinsDisplay = container.querySelector("#card-user-coins");
-        const gridContainer = container.querySelector("#card-grid-container");
-        const tabsContainer = container.querySelector("#card-category-tabs");
-        const statsTitle = container.querySelector("#card-stats-title");
-        const progressDisplay = container.querySelector("#card-collection-progress");
-        const drawBtn = container.querySelector("#draw-card-btn");
-
-        const gachaModal = container.querySelector("#gacha-modal");
-        const gachaTitle = container.querySelector("#gacha-stage-title");
-        const gachaHint = container.querySelector("#gacha-stage-hint");
-        const gachaBagStage = container.querySelector("#gacha-bag-stage");
-        const gachaCardsStage = container.querySelector("#gacha-cards-stage");
-        const gachaFlipCounter = container.querySelector("#gacha-flip-counter");
-        const gachaFinishBtn = container.querySelector("#gacha-finish-btn");
-
-        const modal = container.querySelector("#card-modal");
-        const closeModalBtn = container.querySelector("#modal-close-btn");
-        const modalId = container.querySelector("#modal-card-id");
-        const modalRarity = container.querySelector("#modal-card-rarity");
-        const modalImg = container.querySelector("#modal-card-img");
-        const modalPlaceholder = container.querySelector("#modal-card-placeholder");
-        const modalCount = container.querySelector("#modal-card-count");
-        const modalName = container.querySelector("#modal-card-name");
-        const modalCategory = container.querySelector("#modal-card-category");
-        const modalDesc = container.querySelector("#modal-card-desc");
-
-        closeModalBtn.onclick = () => modal.classList.add("hidden");
-        modal.onclick = (e) => { if (e.target === modal) modal.classList.add("hidden"); };
-
-        function clearGachaTimers() {
-            gachaTimers.forEach(t => clearTimeout(t));
-            gachaTimers = [];
-        }
-
-        function getRarityStyle(rarity) {
-            return {
-                'N': 'bg-slate-800 text-slate-300 border-slate-600',
-                'R': 'bg-blue-950 text-blue-300 border-blue-600',
-                'SR': 'bg-purple-950 text-purple-300 border-purple-600',
-                'SSR': 'bg-amber-950 text-amber-300 border-amber-500'
-            }[rarity] || 'bg-slate-800 text-slate-300 border-slate-600';
-        }
-
-        function openCardZoomModal(card, count = 1) {
-            const isOwned = count > 0;
-            modalId.textContent = card.id;
-            modalRarity.textContent = `★ 稀有度：${card.rarity}`;
-            modalRarity.className = `px-2.5 py-0.5 rounded text-xs font-black border ` + getRarityStyle(card.rarity);
-
-            if (isOwned && card.imageUrl) {
-                modalImg.src = getFastImageSrc(card.imageUrl);
-                modalImg.classList.remove("hidden");
-                modalPlaceholder.classList.add("hidden");
-            } else {
-                modalImg.classList.add("hidden");
-                modalPlaceholder.classList.remove("hidden");
-            }
-
-            if (isOwned && count > 1) {
-                modalCount.textContent = `持有 x${count}`;
-                modalCount.classList.remove("hidden");
-            } else {
-                modalCount.classList.add("hidden");
-            }
-
-            modalName.textContent = card.name;
-            modalCategory.textContent = `所屬系列：${card.category || "未分類"}`;
-            modalDesc.textContent = card.description
-                ? card.description
-                : (isOwned ? "這張卡牌背後沒有詳細的文字描述。" : "🔒 此卡牌尚未解鎖，請透過抽卡包來收集！");
-
-            modal.classList.remove("hidden");
-        }
-
-        function getCategoriesList() {
-            const categories = [];
-            const seen = new Set();
-            Object.values(allCardsMeta).forEach(card => {
-                const cat = (card.category || "未分類").trim();
-                if (!seen.has(cat)) {
-                    seen.add(cat);
-                    categories.push(cat);
-                }
-            });
-            return categories;
-        }
-
-        async function loadData() {
-            // 第一段：先從 localStorage 與瀏覽器 Cache Storage 秒開已抽到卡牌（不需等待 Firebase）
-            const cachedCatalog = readLocalCatalogCache();
-            const cachedOwnedMeta = readLocalOwnedCardsMeta(currentLicenseKey);
-            const storeProfileNow = store ? store.getState().profile : null;
-
-            if (cachedCatalog && Object.keys(cachedCatalog).length > 0) {
-                allCardsMeta = {};
-                Object.keys(cachedCatalog).forEach((id) => {
-                    allCardsMeta[id] = cachedOwnedMeta[id]
-                        ? { ...cachedCatalog[id], ...cachedOwnedMeta[id] }
-                        : { ...cachedCatalog[id] };
-                });
-                userCards = { ...(storeProfileNow?.cards || {}) };
-                if (typeof storeProfileNow?.points === "number") {
-                    userCoins = Number(storeProfileNow.points);
-                    coinsDisplay.textContent = userCoins;
-                }
-
-                const ownedUrls = Object.keys(userCards)
-                    .filter((id) => Number(userCards[id] || 0) > 0 && allCardsMeta[id]?.imageUrl)
-                    .map((id) => allCardsMeta[id].imageUrl);
-                await hydrateCachedImages([CARD_BACK_URL, ...ownedUrls]);
-
-                const cachedCats = getCategoriesList();
-                if (!activeCategory) {
-                    activeCategory = cachedCats.length > 0 ? cachedCats[0] : "all";
-                }
-                renderCategoryTabs(cachedCats);
-                renderCardGrid();
-            }
-
-            // 第二段：背景向 Firebase 同步最新圖鑑與持有狀態，並將已抽到的卡牌快取到本地
-            try {
-                const [metaSnap, userSnap] = await Promise.all([
-                    db.ref("cards_meta").once("value"),
-                    db.ref(`licenses/${currentLicenseKey}`).once("value")
-                ]);
-
-                allCardsMeta = metaSnap.val() || {};
-                const userData = userSnap.val() || {};
-                const storeProfile = store ? store.getState().profile : null;
-
-                userCards = {
-                    ...(userData.cards || {}),
-                    ...(storeProfile?.cards || {})
-                };
-
-                if (typeof storeProfile?.points === "number") {
-                    userCoins = Number(storeProfile.points);
-                } else if (userData.coins !== undefined && userData.coins !== null) {
-                    userCoins = Number(userData.coins);
-                } else {
-                    userCoins = 150;
-                }
-
-                coinsDisplay.textContent = userCoins;
-                saveLocalCardCaches(currentLicenseKey, allCardsMeta, userCards);
-
-                const ownedUrls = Object.keys(userCards)
-                    .filter((id) => Number(userCards[id] || 0) > 0 && allCardsMeta[id]?.imageUrl)
-                    .map((id) => allCardsMeta[id].imageUrl);
-                await hydrateCachedImages([CARD_BACK_URL, ...ownedUrls]);
-
-                const categories = getCategoriesList();
-                if (!activeCategory) {
-                    activeCategory = categories.length > 0 ? categories[0] : "all";
-                }
-
-                renderCategoryTabs(categories);
-                renderCardGrid();
-
-                // 背景快取所有已擁有卡牌圖檔與卡背，下次開頁直接本機讀取
-                cacheOwnedCardImages([CARD_BACK_URL, ...ownedUrls]);
-            } catch (err) {
-                console.error(err);
-                if (Object.keys(allCardsMeta).length === 0) {
-                    gridContainer.innerHTML = `<p class="text-rose-400 text-center col-span-full py-8 font-bold">❌ 載入失敗：${err.message}</p>`;
-                }
-            }
-        }
-
-        function renderCategoryTabs(categories = getCategoriesList()) {
-            let tabsHtml = "";
-
-            categories.forEach(cat => {
-                const isActive = activeCategory === cat;
-                tabsHtml += `<button class="px-4 py-2 rounded-xl font-black text-xs ${isActive ? 'bg-indigoInk text-white shadow-sm' : 'bg-paperDark text-indigoInk hover:bg-stone-200 border border-[#CFD9E7]'} transition cursor-pointer category-tab" data-cat="${cat}">${cat}</button>`;
-            });
-
-            const isAllActive = activeCategory === "all";
-            tabsHtml += `<button class="ml-auto px-4 py-2 rounded-xl font-black text-xs border ${isAllActive ? 'bg-cinnabar text-white border-cinnabar shadow-sm' : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'} transition cursor-pointer category-tab" data-cat="all">全部系列</button>`;
-
-            tabsContainer.innerHTML = tabsHtml;
-
-            tabsContainer.querySelectorAll(".category-tab").forEach(btn => {
-                btn.onclick = (e) => {
-                    activeCategory = e.currentTarget.getAttribute("data-cat");
-                    renderCategoryTabs(categories);
-                    renderCardGrid();
-                };
-            });
-        }
-
-        function renderCardGrid() {
-            const cardIds = Object.keys(allCardsMeta);
-            if (cardIds.length === 0) {
-                gridContainer.innerHTML = `<p class="text-slate-400 text-center col-span-full py-8">⚠️ 目前尚無卡牌資料，請先至表單執行同步！</p>`;
-                return;
-            }
-
-            const filteredIds = cardIds.filter(id => {
-                const card = allCardsMeta[id];
-                const cardCat = (card.category || "未分類").trim();
-                return activeCategory === "all" || cardCat === activeCategory;
-            });
-
-            const totalCards = filteredIds.length;
-            let collectedCount = 0;
-
-            const buildCardHtml = (id) => {
-                const card = allCardsMeta[id];
-                const cardCat = (card.category || "未分類").trim();
-                const count = userCards[id] || 0;
-                const isOwned = count > 0;
-                if (isOwned) collectedCount++;
-
-                const rarityColor = getRarityStyle(card.rarity);
-
-                return `
-                    <div class="card-item p-3.5 rounded-2xl border-2 ${isOwned ? 'border-[#B8C6DA] bg-paper shadow-sm hover:border-cinnabar/70' : 'border-[#D8E0EB] bg-paperDark/45 opacity-75'} flex flex-col justify-between transition hover:-translate-y-1 cursor-pointer" data-id="${card.id}">
-                        <div>
-                            <div class="flex justify-between items-center mb-2">
-                                <span class="font-mono text-xs font-bold text-mutedText">${card.id}</span>
-                                <span class="px-2 py-0.5 rounded text-[10px] font-black border ${rarityColor}">${card.rarity}</span>
-                            </div>
-                            <div class="w-full aspect-[3/4] bg-paperDark rounded-xl overflow-hidden flex items-center justify-center border border-[#CFD9E7] mb-3 relative shadow-inner">
-                                ${isOwned && card.imageUrl ?
-                                    `<img src="${getFastImageSrc(card.imageUrl)}" alt="${card.name}" loading="lazy" class="w-full h-full object-cover">` :
-                                    `<div class="text-3xl text-mutedText/60">${isOwned ? '🎴' : '🔒'}</div>`
-                                }
-                                ${isOwned && count > 1 ? `<span class="absolute top-1 right-1 px-2 py-0.5 bg-cinnabar text-white rounded-full text-[10px] font-black shadow">x${count}</span>` : ''}
-                            </div>
-                            <h4 class="font-black text-sm text-indigoInk truncate">${card.name}</h4>
-                            <p class="text-[11px] text-mutedText mt-0.5">${cardCat}</p>
-                        </div>
-                        <div class="mt-3 pt-2 border-t border-[#E9EFF6] text-center">
-                            ${isOwned ?
-                                `<span class="text-xs font-black text-jade">✓ 已擁有 (${count})</span>` :
-                                `<span class="text-xs font-bold text-mutedText">🔒 未解鎖</span>`
-                            }
-                        </div>
-                    </div>
-                `;
-            };
-
-            let gridHtml = "";
-            if (filteredIds.length % 4 !== 0) {
-                // 除 4 有餘數時，將最後一張（隱藏版主卡）單獨置中放在第一列
-                const featuredId = filteredIds[filteredIds.length - 1];
-                const bodyIds = filteredIds.slice(0, -1);
-
-                gridHtml += `
-                    <div class="col-span-full flex justify-center">
-                        <div class="w-[calc((100%-1rem)/2)] md:w-[calc((100%-3rem)/4)]">
-                            ${buildCardHtml(featuredId)}
-                        </div>
-                    </div>
-                `;
-                gridHtml += bodyIds.map(buildCardHtml).join("");
-            } else {
-                gridHtml = filteredIds.map(buildCardHtml).join("");
-            }
-
-            statsTitle.textContent = activeCategory === 'all' ? '✨ 全部卡牌圖鑑' : `✨ ${activeCategory} 系列圖鑑`;
-            progressDisplay.textContent = `已蒐集：${collectedCount} / ${totalCards}`;
-            gridContainer.innerHTML = gridHtml;
-
-            gridContainer.querySelectorAll(".card-item").forEach(item => {
-                item.onclick = () => {
-                    const cardId = item.getAttribute("data-id");
-                    const card = allCardsMeta[cardId];
-                    const count = userCards[cardId] || 0;
-                    openCardZoomModal(card, count);
-                };
-            });
-        }
-
-        function playGachaSequence(drawnCards) {
-            clearGachaTimers();
-            isCollecting = false;
-            const bestRarity = drawnCards.some((c) => c?.rarity === "SSR")
-                ? "SSR"
-                : drawnCards.some((c) => c?.rarity === "SR") ? "SR" : "N";
-            window.SoundFX?.playGacha?.(bestRarity);
-            gachaModal.classList.remove("hidden");
-            gachaBagStage.classList.remove("hidden");
-            gachaCardsStage.classList.add("hidden");
-            gachaCardsStage.innerHTML = "";
-            gachaFinishBtn.disabled = true;
-            gachaFinishBtn.textContent = "完成並收入圖鑑";
-
-            gachaTitle.textContent = "🎒 卡包現身！";
-            gachaHint.textContent = "袋子正在聚集光芒，三張卡牌即將抽出...";
-            gachaFlipCounter.textContent = "尚未翻開：0 / 3";
-
-            let flippedCount = 0;
-
-            const t1 = setTimeout(() => {
-                gachaBagStage.classList.add("hidden");
-                gachaCardsStage.classList.remove("hidden");
-                gachaTitle.textContent = "🃏 三張卡牌已抽出！";
-                gachaHint.textContent = "請依序點擊卡背翻開；翻開後再點一下可放大檢視。";
-
-                gachaCardsStage.innerHTML = drawnCards.map((card, idx) => {
-                    const catLabel = (card.category || "未分類").trim();
-                    return `
-                        <div class="gacha-card-slot opacity-0 flex flex-col items-center space-y-2" data-index="${idx}" data-cat="${catLabel}">
-                            <div class="flip-scene w-full aspect-[3/4] cursor-pointer">
-                                <div class="flip-inner" data-card-index="${idx}">
-                                    <div class="flip-face rounded-2xl border-2 border-purple-400/70 bg-slate-950 overflow-hidden shadow-xl hover:border-amber-300 transition relative">
-                                        <img src="${getFastImageSrc(CARD_BACK_URL)}" alt="卡背" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                                        <div class="hidden w-full h-full bg-gradient-to-br from-indigo-900 via-purple-950 to-slate-950 flex-col items-center justify-center p-4">
-                                            <div class="w-14 h-14 rounded-2xl bg-purple-500/20 border border-purple-400/40 flex items-center justify-center text-3xl mb-2">✨</div>
-                                            <span class="text-xs font-black tracking-widest text-purple-200">CARD #${idx + 1}</span>
-                                        </div>
-                                        <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/50 to-transparent py-2.5 text-center pointer-events-none">
-                                            <span class="text-[11px] text-amber-300 font-bold tracking-wider">點擊翻開</span>
-                                        </div>
-                                    </div>
-                                    <div class="flip-face flip-front rounded-2xl border-2 border-purple-400 bg-slate-950 overflow-hidden flex flex-col justify-between shadow-2xl">
-                                        <div class="w-full h-full relative bg-slate-950 flex items-center justify-center">
-                                            ${card.imageUrl ?
-                                                `<img src="${getFastImageSrc(card.imageUrl)}" alt="${card.name}" class="w-full h-full object-cover">` :
-                                                `<div class="text-4xl">🎴</div>`
-                                            }
-                                            <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950 via-slate-950/85 to-transparent p-3 pt-8 text-left">
-                                                <div class="flex items-center justify-between gap-1 mb-1">
-                                                    <span class="font-mono text-[10px] text-slate-400">${card.id}</span>
-                                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-black border ${getRarityStyle(card.rarity)}">${card.rarity}</span>
-                                                </div>
-                                                <div class="font-black text-sm text-white truncate">${card.name}</div>
-                                                <div class="text-[10px] text-amber-300 font-bold">歸入：${catLabel}（再點放大）</div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                            <span class="gacha-sort-badge opacity-0 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold transition">
-                                📥 已收入「${catLabel}」
-                            </span>
-                        </div>
-                    `;
-                }).join("");
-
-                gachaCardsStage.querySelectorAll(".gacha-card-slot").forEach((slot, idx) => {
-                    const tCard = setTimeout(() => {
-                        slot.classList.remove("opacity-0");
-                        slot.classList.add("gacha-card-enter");
-                    }, idx * 220);
-                    gachaTimers.push(tCard);
-                });
-
-                gachaCardsStage.querySelectorAll(".flip-scene").forEach((scene, idx) => {
-                    const card = drawnCards[idx];
-                    scene.onclick = () => {
-                        if (isCollecting) return;
-                        const inner = scene.querySelector(".flip-inner");
-                        if (!inner || !card) return;
-
-                        if (!inner.classList.contains("is-flipped")) {
-                            inner.classList.add("is-flipped");
-                            flippedCount++;
-                            gachaFlipCounter.textContent = `已翻開：${flippedCount} / 3（已翻開可再點放大）`;
-
-                            if (flippedCount === drawnCards.length) {
-                                gachaTitle.textContent = "🎉 三張卡牌全數揭曉！";
-                                gachaHint.textContent = "可再點擊已翻開的卡片放大檢視，或按下方按鈕收入圖鑑。";
-                                gachaFinishBtn.disabled = false;
-                            }
-                            return;
-                        }
-
-                        openCardZoomModal(card, userCards[card.id] || 1);
-                    };
-                });
-            }, 1100);
-
-            gachaTimers.push(t1);
-        }
-
-        gachaFinishBtn.onclick = () => {
-            if (isCollecting || gachaFinishBtn.disabled) return;
-            isCollecting = true;
-            gachaFinishBtn.disabled = true;
-            gachaFinishBtn.textContent = "正在收入圖鑑...";
-            gachaTitle.textContent = "📥 正在分類收入圖鑑...";
-
-            const slots = Array.from(gachaCardsStage.querySelectorAll(".gacha-card-slot"));
-            const summaryCats = slots.map(s => s.getAttribute("data-cat")).filter(Boolean);
-            gachaHint.textContent = `分別歸入：${summaryCats.join("、")}`;
-
-            slots.forEach((slot, idx) => {
-                const tFly = setTimeout(() => {
-                    const badge = slot.querySelector(".gacha-sort-badge");
-                    if (badge) badge.classList.remove("opacity-0");
-                    slot.classList.remove("gacha-card-enter");
-                    slot.classList.add("gacha-card-collect");
-                }, idx * 220);
-                gachaTimers.push(tFly);
-            });
-
-            const tDone = setTimeout(() => {
-                const firstCat = lastDrawnCards[0]?.category?.trim();
-                if (activeCategory !== "all" && firstCat) {
-                    activeCategory = firstCat;
-                }
-                renderCategoryTabs();
-                renderCardGrid();
-
-                gachaModal.classList.add("hidden");
-                isCollecting = false;
-            }, 1150);
-
-            gachaTimers.push(tDone);
-        };
-
-        drawBtn.onclick = async () => {
-            const cost = 30;
-            if (userCoins < cost) {
-                alert(`❌ 點數不足！目前僅剩 ${userCoins} 點，抽卡包需要 ${cost} 點。`);
-                return;
-            }
-
-            const cardKeys = Object.keys(allCardsMeta);
-            if (cardKeys.length === 0) {
-                alert("⚠️ 目前尚無可抽的卡牌資料！");
-                return;
-            }
-
-            const drawnCards = [];
-            const drawnIds = [];
-            for (let i = 0; i < 3; i++) {
-                const randIndex = Math.floor(Math.random() * cardKeys.length);
-                const drawnId = cardKeys[randIndex];
-                drawnCards.push(allCardsMeta[drawnId]);
-                drawnIds.push(drawnId);
-                userCards[drawnId] = (userCards[drawnId] || 0) + 1;
-            }
-
-            lastDrawnCards = drawnCards;
-            userCoins -= cost;
-
-            try {
-                if (currentLicenseKey && currentLicenseKey !== "GUEST" && currentLicenseKey !== "50TEST") {
-                    await db.ref(`licenses/${currentLicenseKey}`).update({
-                        coins: userCoins,
-                        cards: userCards
-                    });
-                }
-
-                if (store) {
-                    await store.updateProfile((profile) => {
-                        profile.points = userCoins;
-                        profile.cards = { ...(profile.cards || {}) };
-                        drawnIds.forEach((id) => {
-                            profile.cards[id] = (profile.cards[id] || 0) + 1;
-                        });
-                    });
-                }
-
-                coinsDisplay.textContent = userCoins;
-
-                // 抽到卡牌後立即寫入本地快取（localStorage + 瀏覽器圖片快取），下次開頁秒開
-                saveLocalCardCaches(currentLicenseKey, allCardsMeta, userCards);
-                const drawnUrls = drawnCards.map((c) => c?.imageUrl).filter(Boolean);
-                cacheOwnedCardImages([CARD_BACK_URL, ...drawnUrls]);
-
-                playGachaSequence(drawnCards);
-            } catch (err) {
-                console.error(err);
-                alert("❌ 抽卡儲存失敗：" + err.message);
-            }
-        };
-
-        let unsubscribeStore = null;
-        if (store) {
-            unsubscribeStore = store.subscribe(async (eventName, { userId, profile }) => {
-                if (eventName === "init") return;
-
-                if (userId && userId !== currentLicenseKey) {
-                    currentLicenseKey = userId;
-                    await loadData();
-                    return;
-                }
-
-                if (profile) {
-                    userCards = { ...userCards, ...(profile.cards || {}) };
-                    if (typeof profile.points === "number") {
-                        userCoins = Number(profile.points);
-                        coinsDisplay.textContent = userCoins;
-                    }
-                    renderCardGrid();
-                }
-            });
-        }
-
-        await loadData();
-
-        this._cleanup = () => {
-            clearGachaTimers();
-            if (typeof unsubscribeStore === "function") {
-                unsubscribeStore();
-            }
-        };
-    },
-
-    destroy: function() {
-        if (typeof this._cleanup === "function") {
-            this._cleanup();
-            this._cleanup = null;
-        }
-        console.log("Card module destroyed.");
+        cardEl.onclick = () => openCardDetailModal(card, series, count, prog);
+        gridContainer.appendChild(cardEl);
+      });
     }
+
+    function openCardDetailModal(card, series, count, prog) {
+      const isOwned = count > 0;
+      const isSecret = Boolean(card.isSecret);
+      const recyclePts = getRuleNum("card_recycle_points", 25);
+
+      modalCardId.textContent = `${card.id} · ${series.category}`;
+      if (isSecret) {
+        modalCardBadge.textContent = isOwned ? "👑 終極隱藏卡・不可交換" : prog.secretUnlocked ? "🔓 隱藏卡已解鎖 (5×)" : "🔒 隱藏卡未解鎖";
+        modalCardBadge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-black border bg-amber-500/20 border-amber-400 text-amber-300";
+      } else {
+        modalCardBadge.textContent = `一般卡 #${String(card.indexInSeries).padStart(2, "0")}`;
+        modalCardBadge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-black border bg-slate-800 border-slate-600 text-slate-200";
+      }
+
+      if (isOwned) {
+        modalCardImg.src = getFastImageSrc(card.imageUrl);
+        modalCardImg.classList.remove("hidden");
+        modalCardPlaceholder.classList.add("hidden");
+        modalCardCount.textContent = `持有 ×${count}`;
+        modalCardCount.classList.remove("hidden");
+        modalCardName.textContent = card.name;
+        modalCardDesc.textContent = card.description || "一張值得珍藏的 GEPT 原創典藏卡！";
+      } else {
+        modalCardImg.classList.add("hidden");
+        modalCardPlaceholder.classList.remove("hidden");
+        modalCardCount.classList.add("hidden");
+        modalCardName.textContent = isSecret ? "？？？神秘隱藏卡" : card.name;
+        modalCardLockNote.textContent = isSecret
+          ? (prog.secretUnlocked
+              ? `已集滿前 ${prog.requiredToUnlock} 張！現在抽卡即享 ${getRuleNum("secret_card_weight", 5)}× 機率獲得本隱藏卡。`
+              : `集滿「${series.category}」前 ${prog.requiredToUnlock} 張一般卡（目前 ${prog.ownedRegular}/${prog.requiredToUnlock}）即可解鎖抽卡資格！`)
+          : "尚未抽到此卡，累積測驗點數開卡包或向共學同學交換吧！";
+        modalCardDesc.textContent = isSecret
+          ? "隱藏卡無法透過共學交換取得，唯有親收集滿前 12 張後抽卡方能典藏。"
+          : (card.description || "尚未解鎖介紹。");
+      }
+
+      modalCardCategory.textContent = `所屬系列：${series.category}${series.seasonLabel ? `（${series.seasonLabel}）` : ""}`;
+      modalCardActions.innerHTML = "";
+
+      if (isOwned && count >= 2) {
+        const singleRecycleBtn = document.createElement("button");
+        singleRecycleBtn.type = "button";
+        singleRecycleBtn.className = "w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition cursor-pointer";
+        singleRecycleBtn.textContent = `♻️ 回收 1 張多餘卡換回 +${recyclePts} 點（將保留 ${count - 1} 張）`;
+        singleRecycleBtn.onclick = async () => {
+          if (!confirm(`確定回收 1 張「${card.name}」換回 +${recyclePts} 點嗎？（回收後仍保有 ${count - 1} 張）`)) return;
+          await performRecycle({ [card.id]: 1 });
+          cardModal.classList.add("hidden");
+        };
+        modalCardActions.appendChild(singleRecycleBtn);
+      }
+
+      cardModal.classList.remove("hidden");
+    }
+
+    // ==================== 抽卡執行與 3D 翻牌舞台 ====================
+    async function executeDraw({ drawCount, cost, noDuplicateInPack }) {
+      if (isDrawing) return;
+      if (userCoins < cost) {
+        window.showToast?.(`點數不足！目前持有 ${userCoins} 點，本次需要 ${cost} 點。`, "warn");
+        return;
+      }
+
+      const unlockNeed = getRuleNum("secret_card_unlock_count", 12);
+      const secretWeight = getRuleNum("secret_card_weight", 5);
+      const isEvent = activeDrawTarget.mode === "event";
+      const weighted = buildWeightedDrawPool({
+        mode: isEvent ? "event" : "season",
+        eventCategory: activeDrawTarget.category,
+        pools,
+        userCards,
+        unlockNeed,
+        secretWeight
+      });
+
+      if (weighted.entries.length === 0) {
+        window.showToast?.("目前此卡池沒有可抽取的卡牌，請稍後再試！", "warn");
+        return;
+      }
+
+      const drawnCards = drawWeightedCards(weighted, drawCount, { noDuplicateInPack });
+      if (drawnCards.length === 0) return;
+
+      isDrawing = true;
+      const prevCounts = {};
+      drawnCards.forEach((c) => {
+        prevCounts[c.id] = Math.floor(Number(userCards[c.id] || 0));
+      });
+
+      const nextUserCards = { ...userCards };
+      drawnCards.forEach((c) => {
+        nextUserCards[c.id] = Math.floor(Number(nextUserCards[c.id] || 0)) + 1;
+      });
+      const nextCoins = Math.max(0, userCoins - cost);
+
+      try {
+        if (currentLicenseKey && currentLicenseKey !== "GUEST" && currentLicenseKey !== "50TEST") {
+          await db.ref(`licenses/${currentLicenseKey}`).update({
+            coins: nextCoins,
+            cards: nextUserCards
+          });
+        }
+        if (store?.updateProfile) {
+          await store.updateProfile((p) => {
+            p.points = nextCoins;
+            p.cards = { ...nextUserCards };
+          });
+        }
+
+        userCoins = nextCoins;
+        userCards = nextUserCards;
+        lastDrawnCards = drawnCards;
+        updateHeaderCoinsAndExcess();
+        window.forceSyncHeaderFromStore?.();
+        window.SoundFX?.playCoin?.();
+
+        const drawnUrls = drawnCards.map((c) => c.imageUrl).filter(Boolean);
+        cacheOwnedCardImages([DEFAULT_CARD_BACK_URL, ...drawnUrls]);
+
+        playGachaSequence(drawnCards, prevCounts, isEvent ? activeDrawTarget.category : pools.seasonLabel);
+      } catch (err) {
+        console.error(err);
+        window.showToast?.(`抽卡儲存失敗：${err.message}`, "error");
+      } finally {
+        isDrawing = false;
+      }
+    }
+
+    function playGachaSequence(drawnCards, prevCounts, poolTitle) {
+      clearGachaTimers();
+      isCollecting = false;
+      const isSingle = drawnCards.length === 1;
+
+      gachaModal.classList.remove("hidden");
+      gachaBagStage.classList.remove("hidden");
+      gachaCardsStage.classList.add("hidden");
+      gachaCardsStage.innerHTML = "";
+      gachaCardsStage.className = isSingle
+        ? "hidden flex justify-center"
+        : "hidden grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5";
+
+      gachaBagEmoji.textContent = isSingle ? "🎴" : "🎁";
+      gachaBagLabel.textContent = isSingle ? "SINGLE DRAW" : "3-CARD PACK";
+      gachaBagSub.textContent = `✨ 正在從「${poolTitle || "當季卡池"}」抽出 ${drawnCards.length} 張卡牌...`;
+      gachaStageTitle.textContent = isSingle ? "🎴 單抽召喚中..." : "🎁 神秘三張卡包開啟中...";
+      gachaStageHint.textContent = "幸運能量聚集完畢！";
+      gachaFlipCounter.textContent = "";
+      gachaFlipAllBtn.classList.add("hidden");
+      gachaFinishBtn.disabled = true;
+      gachaFinishBtn.textContent = "完成並收入圖鑑";
+
+      const t1 = setTimeout(() => {
+        gachaBagStage.classList.add("hidden");
+        gachaCardsStage.classList.remove("hidden");
+        gachaStageTitle.textContent = "✨ 點擊卡背揭曉你的新卡！";
+        gachaStageHint.textContent = isSingle ? "翻開後可點擊放大檢視詳情" : "依序翻開 3 張卡（保證包內不重複）";
+
+        let flippedCount = 0;
+        const flipTriggers = [];
+        gachaFlipCounter.textContent = `已翻開：0 / ${drawnCards.length}`;
+        if (drawnCards.length > 1) gachaFlipAllBtn.classList.remove("hidden");
+
+        drawnCards.forEach((card, idx) => {
+          const isNew = (prevCounts[card.id] || 0) === 0;
+          const isSecret = Boolean(card.isSecret);
+          const seriesObj = seriesList.find((s) => s.category === card.category);
+          const backUrl = seriesObj?.cardBackUrl || DEFAULT_CARD_BACK_URL;
+
+          const slot = document.createElement("div");
+          slot.className = `${isSingle ? "w-56 sm:w-64" : "w-full"} flex flex-col items-center space-y-2 gacha-card-enter opacity-0`;
+          slot.style.animationDelay = `${idx * 140}ms`;
+
+          slot.innerHTML = `
+            <div class="flip-scene w-full aspect-[3/4] cursor-pointer">
+              <div class="flip-inner">
+                <!-- 卡背 -->
+                <div class="flip-face rounded-2xl overflow-hidden border-2 ${isSecret ? "border-amber-400" : "border-indigo-400/70"} shadow-xl bg-slate-950 relative">
+                  <img src="${escapeHtml(getFastImageSrc(backUrl))}" alt="卡背" class="w-full h-full object-cover" />
+                  <div class="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-transparent to-transparent flex items-end justify-center pb-3">
+                    <span class="px-3 py-1 rounded-full bg-amber-500/90 text-slate-950 text-[11px] font-black shadow">點擊翻開</span>
+                  </div>
+                </div>
+                <!-- 卡面 -->
+                <div class="flip-face flip-front rounded-2xl overflow-hidden border-2 ${isSecret ? "border-amber-400 secret-gold-glow" : "border-slate-500"} shadow-xl bg-slate-950 relative">
+                  <img src="${escapeHtml(getFastImageSrc(card.imageUrl))}" alt="${escapeHtml(card.name)}" class="w-full h-full object-cover" />
+                  <span class="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-black shadow ${
+                    isSecret ? "bg-amber-400 text-slate-950" : isNew ? "bg-emerald-500 text-white" : "bg-slate-900/85 text-amber-300"
+                  }">${isSecret ? "👑 隱藏卡！" : isNew ? "✨ NEW" : "重複 (+1)"}</span>
+                  <div class="absolute bottom-0 inset-x-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-transparent p-2.5 text-left">
+                    <p class="text-[10px] text-amber-300 font-bold truncate">${escapeHtml(card.category)} · ${escapeHtml(card.id)}</p>
+                    <p class="text-xs sm:text-sm font-black text-white truncate">${escapeHtml(card.name)}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <span class="gacha-fly-badge opacity-0 text-[11px] font-black text-emerald-400 transition">✔ 已收入圖鑑</span>
+          `;
+
+          const flipInner = slot.querySelector(".flip-inner");
+          let hasFlipped = false;
+
+          const doFlip = () => {
+            if (isCollecting) return;
+            if (!hasFlipped) {
+              hasFlipped = true;
+              flipInner.classList.add("is-flipped");
+              flippedCount += 1;
+              gachaFlipCounter.textContent = `已翻開：${flippedCount} / ${drawnCards.length}`;
+              if (isSecret) window.SoundFX?.playVictory?.();
+              else window.SoundFX?.playTap?.();
+
+              if (flippedCount === drawnCards.length) {
+                gachaFinishBtn.disabled = false;
+                gachaFlipAllBtn.classList.add("hidden");
+                const hasSecret = drawnCards.some((c) => c.isSecret);
+                gachaStageTitle.textContent = hasSecret ? "👑 奇蹟降臨！抽到終極隱藏卡！" : "🎉 全部揭曉完成！";
+              }
+            } else {
+              const sObj = seriesList.find((s) => s.category === card.category) || { category: card.category, regularCards: [], secretCards: [] };
+              const prog = getSeriesProgress(sObj, userCards, getRuleNum("secret_card_unlock_count", 12));
+              openCardDetailModal(card, sObj, Number(userCards[card.id] || 0), prog);
+            }
+          };
+
+          slot.querySelector(".flip-scene").onclick = doFlip;
+          flipTriggers.push(doFlip);
+          gachaCardsStage.appendChild(slot);
+        });
+
+        gachaFlipAllBtn.onclick = () => {
+          flipTriggers.forEach((fn) => fn());
+        };
+      }, 900);
+
+      gachaTimers.push(t1);
+    }
+
+    gachaFinishBtn.onclick = () => {
+      if (isCollecting) return;
+      isCollecting = true;
+      gachaFinishBtn.disabled = true;
+      gachaFinishBtn.textContent = "收進圖鑑中...";
+
+      const slots = Array.from(gachaCardsStage.children);
+      slots.forEach((slot, idx) => {
+        const t = setTimeout(() => {
+          const badge = slot.querySelector(".gacha-fly-badge");
+          if (badge) badge.classList.remove("opacity-0");
+          slot.classList.remove("gacha-card-enter");
+          slot.classList.add("gacha-card-collect");
+        }, idx * 180);
+        gachaTimers.push(t);
+      });
+
+      const tDone = setTimeout(() => {
+        gachaModal.classList.add("hidden");
+        isCollecting = false;
+        // 抽完後自動切到第一張抽到卡片的系列，讓孩子馬上看進度條變化！
+        const firstCat = lastDrawnCards[0]?.category;
+        if (firstCat && seriesList.some((s) => s.category === firstCat)) {
+          activeScope = "current";
+          activeSeriesCategory = firstCat;
+        }
+        rebuildCatalogAndPools();
+      }, 900);
+      gachaTimers.push(tDone);
+    };
+
+    // ==================== ♻️ 多餘重複卡半價回收 ====================
+    function renderRecycleModal() {
+      const recyclePts = getRuleNum("card_recycle_points", 25);
+      recycleRuleNote.textContent = `每張多餘重複卡可半價換回 +${recyclePts} 點（自動保護每種至少保留 1 張，絕不誤賣；回收點數不佔每日上限）`;
+      const { items } = computeExcessStats();
+
+      recycleListContainer.innerHTML = "";
+      if (items.length === 0) {
+        recycleListContainer.innerHTML = `<p class="text-center text-xs font-bold text-mutedText py-8">目前沒有擁有 2 張以上的重複卡可以回收喔！</p>`;
+      } else {
+        items.forEach((it) => {
+          const sel = Math.max(0, Math.min(it.maxRecycle, Number(recycleDraft[it.id] || 0)));
+          const row = document.createElement("div");
+          row.className = "flex items-center justify-between gap-3 p-2.5 rounded-xl border border-[#E3EAF3] bg-[#FAFBFD]";
+          row.innerHTML = `
+            <div class="flex items-center gap-2.5 min-w-0">
+              <img src="${escapeHtml(getFastImageSrc(it.card.imageUrl))}" alt="${escapeHtml(it.card.name)}" class="w-10 h-13 object-cover rounded-lg border border-slate-200 shrink-0" />
+              <div class="min-w-0">
+                <div class="text-xs font-black text-indigoInk truncate">${escapeHtml(it.card.name)} ${it.card.isSecret ? `<span class="text-amber-600">👑</span>` : ""}</div>
+                <div class="text-[11px] font-bold text-mutedText">${escapeHtml(it.series.category)} · 持有 ${it.owned} 張（最多回收 ${it.maxRecycle} 張）</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" data-act="dec" class="w-7 h-7 rounded-lg bg-white border border-slate-300 font-black text-xs text-indigoInk cursor-pointer">−</button>
+              <span class="w-7 text-center text-xs font-black text-cinnabar">${sel}</span>
+              <button type="button" data-act="inc" class="w-7 h-7 rounded-lg bg-white border border-slate-300 font-black text-xs text-indigoInk cursor-pointer">＋</button>
+            </div>
+          `;
+          row.querySelector('[data-act="dec"]').onclick = () => {
+            recycleDraft[it.id] = Math.max(0, sel - 1);
+            renderRecycleModal();
+          };
+          row.querySelector('[data-act="inc"]').onclick = () => {
+            recycleDraft[it.id] = Math.min(it.maxRecycle, sel + 1);
+            renderRecycleModal();
+          };
+          recycleListContainer.appendChild(row);
+        });
+      }
+
+      const totalSelected = Object.values(recycleDraft).reduce((s, n) => s + Math.max(0, Number(n || 0)), 0);
+      const totalGain = totalSelected * recyclePts;
+      recycleSummaryText.textContent = `已選取 ${totalSelected} 張 ＝ 換回 +${totalGain} 點`;
+      recycleConfirmBtn.disabled = totalSelected === 0;
+      recycleConfirmBtn.textContent = totalSelected > 0 ? `確認回收換回 +${totalGain} 點` : "確認回收換點";
+    }
+
+    async function performRecycle(planMap) {
+      const recyclePts = getRuleNum("card_recycle_points", 25);
+      const nextCards = { ...userCards };
+      let totalRecycled = 0;
+
+      Object.entries(planMap || {}).forEach(([id, rawQty]) => {
+        const cur = Math.floor(Number(nextCards[id] || 0));
+        const maxAllowed = Math.max(0, cur - 1);
+        const qty = Math.min(maxAllowed, Math.max(0, Math.floor(Number(rawQty || 0))));
+        if (qty > 0) {
+          nextCards[id] = cur - qty;
+          totalRecycled += qty;
+        }
+      });
+
+      if (totalRecycled <= 0) return;
+      const gainPoints = totalRecycled * recyclePts;
+      const nextCoins = userCoins + gainPoints;
+
+      try {
+        if (currentLicenseKey && currentLicenseKey !== "GUEST" && currentLicenseKey !== "50TEST") {
+          await db.ref(`licenses/${currentLicenseKey}`).update({
+            coins: nextCoins,
+            cards: nextCards
+          });
+        }
+        if (store?.updateProfile) {
+          await store.updateProfile((p) => {
+            p.points = nextCoins;
+            p.cards = { ...nextCards };
+          });
+        }
+        userCoins = nextCoins;
+        userCards = nextCards;
+        window.SoundFX?.playCoin?.();
+        window.forceSyncHeaderFromStore?.();
+        window.showToast?.(`♻️ 已回收 ${totalRecycled} 張重複卡，換回 +${gainPoints} 點！`, "success");
+        rebuildCatalogAndPools();
+      } catch (err) {
+        window.showToast?.(`回收失敗：${err.message}`, "error");
+      }
+    }
+
+    container.querySelector("#open-recycle-btn").onclick = () => {
+      recycleDraft = {};
+      renderRecycleModal();
+      recycleModal.classList.remove("hidden");
+    };
+    container.querySelector("#recycle-select-all-btn").onclick = () => {
+      const { items } = computeExcessStats();
+      recycleDraft = {};
+      items.forEach((it) => {
+        if (!it.card.isSecret) recycleDraft[it.id] = it.maxRecycle;
+      });
+      renderRecycleModal();
+    };
+    container.querySelector("#recycle-clear-btn").onclick = () => {
+      recycleDraft = {};
+      renderRecycleModal();
+    };
+    recycleConfirmBtn.onclick = async () => {
+      const plan = { ...recycleDraft };
+      closeRecycleModal();
+      await performRecycle(plan);
+    };
+
+    // ==================== 載入雲端資料與初始化 ====================
+    async function loadUserData() {
+      const storeProfile = store?.getState?.()?.profile;
+      userCoins = Number(storeProfile?.points ?? 0);
+      userCards = { ...(storeProfile?.cards || {}) };
+
+      if (currentLicenseKey && currentLicenseKey !== "GUEST" && currentLicenseKey !== "50TEST") {
+        try {
+          const licSnap = await db.ref(`licenses/${currentLicenseKey}`).once("value");
+          const licData = licSnap.val() || {};
+          if (typeof licData.coins === "number") userCoins = Number(licData.coins);
+          if (licData.cards && typeof licData.cards === "object") {
+            userCards = { ...licData.cards };
+          } else {
+            // 若雲端管理員已清空舊版卡牌，遵循雲端空物件
+            userCards = {};
+          }
+          if (store?.updateProfile) {
+            await store.updateProfile((p) => {
+              p.points = userCoins;
+              p.cards = { ...userCards };
+            });
+          }
+        } catch (err) {
+          console.warn("[Card] 讀取雲端個人卡牌失敗，改用本機快取:", err);
+        }
+      }
+    }
+
+    async function loadCatalogAndSets() {
+      const cachedVer = readJsonCache(CARDS_VER_CACHE_KEY) || {};
+      const cachedMeta = readJsonCache(CARDS_META_CACHE_KEY);
+      const cachedSets = readJsonCache(CARD_SETS_CACHE_KEY);
+
+      if (cachedMeta && Object.keys(cachedMeta).length > 0) {
+        allCardsMeta = cachedMeta;
+        cardSetsMap = cachedSets || {};
+        rebuildCatalogAndPools();
+      }
+
+      try {
+        const verSnap = await db.ref("meta/versions").once("value");
+        const remoteVer = verSnap.val() || {};
+        const needMeta = !cachedMeta || Number(remoteVer.cards_meta || 0) !== Number(cachedVer.cards_meta || -1);
+        const needSets = !cachedSets || Number(remoteVer.card_sets || 0) !== Number(cachedVer.card_sets || -1);
+
+        const fetches = [];
+        if (needMeta) fetches.push(db.ref("cards_meta").once("value").then((s) => ({ type: "meta", val: s.val() || {} })));
+        if (needSets) fetches.push(db.ref("game_config/card_sets").once("value").then((s) => ({ type: "sets", val: s.val() || {} })));
+
+        if (fetches.length > 0) {
+          const results = await Promise.all(fetches);
+          results.forEach((r) => {
+            if (r.type === "meta") {
+              allCardsMeta = r.val;
+              writeJsonCache(CARDS_META_CACHE_KEY, allCardsMeta);
+            }
+            if (r.type === "sets") {
+              cardSetsMap = r.val;
+              writeJsonCache(CARD_SETS_CACHE_KEY, cardSetsMap);
+            }
+          });
+          writeJsonCache(CARDS_VER_CACHE_KEY, {
+            cards_meta: Number(remoteVer.cards_meta || Date.now()),
+            card_sets: Number(remoteVer.card_sets || Date.now())
+          });
+        }
+      } catch (err) {
+        console.warn("[Card] 同步雲端圖鑑設定失敗:", err);
+      }
+    }
+
+    try {
+      await Promise.all([loadUserData(), loadCatalogAndSets()]);
+      rebuildCatalogAndPools();
+
+      // 只預載目前顯示的這 13 張圖片（＋卡背）的本機快取，省流量不卡頓
+      const activeSeries = seriesList.find((s) => s.category === activeSeriesCategory);
+      const previewUrls = [DEFAULT_CARD_BACK_URL];
+      if (activeSeries) {
+        if (activeSeries.cardBackUrl) previewUrls.push(activeSeries.cardBackUrl);
+        activeSeries.cards.forEach((c) => {
+          if (Number(userCards[c.id] || 0) > 0 && c.imageUrl) previewUrls.push(c.imageUrl);
+        });
+      }
+      const hydrated = await hydrateCachedImages(previewUrls);
+      if (hydrated) renderActiveSeriesGrid();
+    } catch (err) {
+      gridContainer.innerHTML = `<p class="text-cinnabar text-center col-span-full py-8 font-bold">載入卡牌工坊失敗：${escapeHtml(err.message)}</p>`;
+    }
+
+    // 監聽 UserStore 變化（切換帳號、抽卡/練習點數變更、規則即時更新）
+    let unsubscribeStore = null;
+    if (store?.subscribe) {
+      unsubscribeStore = store.subscribe(async (eventName, { userId, profile }) => {
+        if (eventName === "init") return;
+        if (eventName === "rules:updated") {
+          renderPoolStudio();
+          renderActiveSeriesGrid();
+          return;
+        }
+        if (userId && userId !== currentLicenseKey) {
+          currentLicenseKey = userId;
+          await loadUserData();
+          rebuildCatalogAndPools();
+          return;
+        }
+        if (profile) {
+          let changed = false;
+          if (typeof profile.points === "number" && profile.points !== userCoins) {
+            userCoins = Number(profile.points);
+            changed = true;
+          }
+          if (profile.cards && typeof profile.cards === "object") {
+            const nextStr = JSON.stringify(profile.cards);
+            if (nextStr !== JSON.stringify(userCards)) {
+              userCards = { ...profile.cards };
+              changed = true;
+            }
+          }
+          if (changed) {
+            updateHeaderCoinsAndExcess();
+            renderPoolStudio();
+            renderSeriesTabs();
+            renderActiveSeriesGrid();
+          }
+        }
+      });
+    }
+
+    return () => {
+      clearGachaTimers();
+      if (typeof unsubscribeStore === "function") unsubscribeStore();
+    };
+  }
 };

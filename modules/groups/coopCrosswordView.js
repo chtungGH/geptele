@@ -19,7 +19,7 @@ import {
   endCoopCrosswordRoom,
   claimCoopClearReward,
   buildCoopContributorRank
-} from "../../assets/js/groupCoopGamesStore.js?v=20261212c";
+} from "../../assets/js/groupCoopGamesStore.js?v=20261219a";
 
 function buildBoardMatrix(room) {
   const size = Number(room?.size || 11);

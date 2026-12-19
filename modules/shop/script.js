@@ -18,8 +18,8 @@ export default {
         const db = firebase.database();
 
         const getShopItems = () => {
-            const tier1Price = store ? store.getRule("skin_tier1_cost", 50) : 50;
-            const tier2Price = store ? store.getRule("skin_tier2_cost", 80) : 80;
+            const tier1Price = store ? store.getRule("skin_tier1_cost", 300) : 300;
+            const tier2Price = store ? store.getRule("skin_tier2_cost", 500) : 500;
             return [
                 {
                     id: "theme_midnight_gold",

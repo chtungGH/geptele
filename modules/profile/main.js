@@ -11,7 +11,7 @@ import { DB_PATHS, getFirebaseDb, escapeHtml } from "../../assets/js/firebaseCon
 import { fetchVersionedData } from "../../assets/js/localCache.js?v=20261212a";
 import { renderAvatarSection, bindAvatarSection } from "./avatar.js?v=20261212a";
 import { renderThemePickerSection, bindThemePickerSection } from "./themePicker.js?v=20261212a";
-import { renderCheckinSection, bindCheckinSection } from "./checkin.js?v=20261212a";
+import { renderCheckinSection, bindCheckinSection } from "./checkin.js?v=20261219a";
 import { renderProgressSection, bindProgressSection } from "./progress.js?v=20261212a";
 import { renderWordMasterySection, bindWordMasterySection } from "./wordMasteryPanel.js?v=20261217e";
 import { renderCardsSummarySection, bindCardsSummarySection } from "./cardsSummary.js?v=20261212a";

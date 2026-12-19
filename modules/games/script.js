@@ -30,9 +30,9 @@ import {
   filterCrosswordEligibleWords,
   generateCrosswordPuzzle
 } from "../../assets/js/crosswordEngine.js?v=20261212a";
-import { launchBoggleGame } from "./boggleView.js?v=20261217b";
-import { launchWordSearchGame } from "./wordSearchView.js?v=20261216b";
-import { launchWordMatchGame } from "./wordMatchView.js?v=20261212a";
+import { launchBoggleGame } from "./boggleView.js?v=20261219a";
+import { launchWordSearchGame } from "./wordSearchView.js?v=20261219a";
+import { launchWordMatchGame } from "./wordMatchView.js?v=20261219a";
 
 export default {
   id: "games",
@@ -407,23 +407,38 @@ export default {
             lastEarnedPoints = 0;
             window.showToast?.(`🎉 盤面完成！因使用提示 ${hintsUsed} 次（超過上限 ${hintLimit} 次），本局不計點數。`, "warn");
           } else {
-            lastEarnedPoints = puzzle.preset.points;
+            const rawPts = puzzle.preset.points;
+            lastEarnedPoints = rawPts;
+            let wasCapped = false;
             try {
-              if (store?.updateProfile) {
+              if (store?.awardPoints) {
+                const awardRes = await store.awardPoints("game", rawPts);
+                lastEarnedPoints = Number(awardRes?.earnedPoints ?? 0);
+                wasCapped = Boolean(awardRes?.capped);
+                await store.updateProfile((p) => {
+                  p.practiceStats = p.practiceStats || {};
+                  p.practiceStats.totalCount = Number(p.practiceStats.totalCount || 0) + 1;
+                }, "game:crossword");
+              } else if (store?.updateProfile) {
                 await store.updateProfile((p) => {
                   p.points = Number(p.points || 0) + lastEarnedPoints;
                   p.practiceStats = p.practiceStats || {};
                   p.practiceStats.totalCount = Number(p.practiceStats.totalCount || 0) + 1;
                 }, "game:crossword");
-                const uid = getActiveUserId();
-                const latestPts = store.getState()?.profile?.points;
-                if (uid && uid !== "GUEST" && uid !== "50TEST" && db && typeof latestPts === "number") {
-                  await db.ref(`licenses/${uid}`).update({ coins: latestPts }).catch(() => {});
-                }
-                window.forceSyncHeaderFromStore?.();
               }
+              const uid = getActiveUserId();
+              const latestPts = store?.getState?.()?.profile?.points;
+              if (uid && uid !== "GUEST" && uid !== "50TEST" && db && typeof latestPts === "number") {
+                await db.ref(`licenses/${uid}`).update({ coins: latestPts }).catch(() => {});
+              }
+              window.forceSyncHeaderFromStore?.();
             } catch {}
-            window.showToast?.(`🎉 ${puzzle.preset.label} 通關！獲得 +${lastEarnedPoints} 積點！`, "success");
+            window.showToast?.(
+              wasCapped
+                ? `🎉 ${puzzle.preset.label} 通關！本局實得 +${lastEarnedPoints} 積點（今日單字遊戲點數已達上限）`
+                : `🎉 ${puzzle.preset.label} 通關！獲得 +${lastEarnedPoints} 積點！`,
+              "success"
+            );
           }
         }
       };

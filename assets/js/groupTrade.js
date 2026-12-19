@@ -2,7 +2,18 @@
 // GEPT 共學小組「卡牌互助中心」純 Firebase RTDB 正式引擎（直接送卡 ＋ 自由換卡，重複卡保護 >= 2 張）
 
 import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261212a";
-import { getTaipeiTodayKey, pushGroupFeed } from "./groupStore.js?v=20261212c";
+import { getTaipeiTodayKey, pushGroupFeed } from "./groupStore.js?v=20261219a";
+import { isSecretCardId } from "./cardRules.js?v=20261219a";
+
+function assertNotSecretCard(card, cardsMeta = null) {
+  if (!card) return;
+  if (card.isSecret === true || String(card.rarity || "").trim().toUpperCase() === "SP") {
+    throw new Error(`「${card.name || card.id}」為終極隱藏卡，僅限本人集滿 12 張親自抽卡獲得，不可贈送或交換！`);
+  }
+  if (cardsMeta && isSecretCardId(card.id, cardsMeta)) {
+    throw new Error(`「${card.name || card.id}」為終極隱藏卡，僅限本人集滿 12 張親自抽卡獲得，不可贈送或交換！`);
+  }
+}
 
 export const MAX_DAILY_TRADES = 3;
 export const MAX_DAILY_GIFTS = 5;
@@ -83,11 +94,12 @@ export async function claimPendingIncomingCards(groupId, grpSnapshot, db = getFi
   return receivedCount;
 }
 
-export async function sendDirectCardGift(groupId, { card, targetUid, targetName, allGifts = {} } = {}, db = getFirebaseDb()) {
+export async function sendDirectCardGift(groupId, { card, targetUid, targetName, allGifts = {}, cardsMeta = null } = {}, db = getFirebaseDb()) {
   const inst = assertDb(db);
   const actor = getActor();
   const store = window.UserStore;
   if (!groupId || !card?.id) throw new Error("請選擇要贈送的重複卡牌");
+  assertNotSecretCard(card, cardsMeta);
   const cleanTarget = String(targetUid || "").trim().toUpperCase();
   if (!cleanTarget || cleanTarget === actor.uid) throw new Error("請選擇一位同組隊友");
 
@@ -131,11 +143,13 @@ export async function sendDirectCardGift(groupId, { card, targetUid, targetName,
   return giftObj;
 }
 
-export async function createTradeOffer(groupId, { offerCard, wantCard = null } = {}, db = getFirebaseDb()) {
+export async function createTradeOffer(groupId, { offerCard, wantCard = null, cardsMeta = null } = {}, db = getFirebaseDb()) {
   const inst = assertDb(db);
   const actor = getActor();
   const store = window.UserStore;
   if (!groupId || !offerCard?.id) throw new Error("請選擇要上架交換的多餘卡牌");
+  assertNotSecretCard(offerCard, cardsMeta);
+  if (wantCard?.id && wantCard.id !== ANY_CARD_ID) assertNotSecretCard(wantCard, cardsMeta);
   const curCnt = Number(actor.cards?.[offerCard.id] || 0);
   if (curCnt < 2) {
     throw new Error(`「${offerCard.name}」目前僅有 ${curCnt} 張，至少須持有 2 張以上才能上架交換！`);
@@ -193,11 +207,12 @@ export async function cancelTradeOffer(groupId, tradeId, db = getFirebaseDb()) {
   }
 }
 
-export async function acceptTradeOffer(groupId, tradeId, myCard, db = getFirebaseDb()) {
+export async function acceptTradeOffer(groupId, tradeId, myCard, db = getFirebaseDb(), cardsMeta = null) {
   const inst = assertDb(db);
   const actor = getActor();
   const store = window.UserStore;
   if (!myCard?.id) throw new Error("請選擇要拿來交換的重複卡牌");
+  assertNotSecretCard(myCard, cardsMeta);
   if (Number(actor.cards?.[myCard.id] || 0) < 2) {
     throw new Error(`「${myCard.name}」至少須持有 2 張以上才能用來交換喔！`);
   }

@@ -3,7 +3,7 @@
 // 具備：.info/connected 連線燈、.info/serverTimeOffset 校時、transaction() 先搶先贏防重覆、onDisconnect() 在線偵測
 
 import { DB_PATHS, getFirebaseDb } from "./firebaseConfig.js?v=20261212a";
-import { canUserManageGroups, pushGroupFeed } from "./groupStore.js?v=20261212c";
+import { canUserManageGroups, pushGroupFeed } from "./groupStore.js?v=20261219a";
 import { calcBoggleWordScore } from "./boggleEngine.js?v=20261212a";
 
 export const COOP_MILESTONES = [
@@ -228,11 +228,16 @@ export async function claimCoopMilestoneReward(groupId, pctKey, pts, db = getFir
   const tx = await ref.transaction((cur) => (cur ? undefined : getServerNowMs()));
   if (!tx.committed) throw new Error(`你已經領過 ${pctKey}% 寶箱囉！`);
 
-  if (window.UserStore?.updateProfile) {
+  let actualPts = Number(pts || 10);
+  if (window.UserStore?.awardPoints) {
+    const res = await window.UserStore.awardPoints("coop", actualPts);
+    actualPts = Number(res?.earnedPoints ?? 0);
+    window.forceSyncHeaderFromStore?.();
+  } else if (window.UserStore?.updateProfile) {
     await window.UserStore.updateProfile((p) => {
-      p.points = Number(p.points || 0) + Number(pts || 10);
+      p.points = Number(p.points || 0) + actualPts;
     }, "group:boggleMilestone");
     window.forceSyncHeaderFromStore?.();
   }
-  return Number(pts || 10);
+  return actualPts;
 }

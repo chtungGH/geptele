@@ -216,23 +216,38 @@ export function launchWordMatchGame({
     if (!rewardGranted) {
       rewardGranted = true;
       const sizeMeta = WORDMATCH_SIZES.find((s) => s.pairs === currentPairs) || WORDMATCH_SIZES[0];
-      earnedPts = sizeMeta.points;
+      const rawPts = sizeMeta.points;
+      earnedPts = rawPts;
+      let wasCapped = false;
       try {
-        if (store?.updateProfile) {
+        if (store?.awardPoints) {
+          const awardRes = await store.awardPoints("game", rawPts);
+          earnedPts = Number(awardRes?.earnedPoints ?? 0);
+          wasCapped = Boolean(awardRes?.capped);
+          await store.updateProfile((p) => {
+            p.practiceStats = p.practiceStats || {};
+            p.practiceStats.totalCount = Number(p.practiceStats.totalCount || 0) + 1;
+          }, "game:wordmatch");
+        } else if (store?.updateProfile) {
           await store.updateProfile((p) => {
             p.points = Number(p.points || 0) + earnedPts;
             p.practiceStats = p.practiceStats || {};
             p.practiceStats.totalCount = Number(p.practiceStats.totalCount || 0) + 1;
           }, "game:wordmatch");
-          const uid = getActiveUserId();
-          const latestPts = store.getState()?.profile?.points;
-          if (uid && uid !== "GUEST" && uid !== "50TEST" && db && typeof latestPts === "number") {
-            await db.ref(`licenses/${uid}`).update({ coins: latestPts }).catch(() => {});
-          }
-          window.forceSyncHeaderFromStore?.();
         }
+        const uid = getActiveUserId();
+        const latestPts = store?.getState?.()?.profile?.points;
+        if (uid && uid !== "GUEST" && uid !== "50TEST" && db && typeof latestPts === "number") {
+          await db.ref(`licenses/${uid}`).update({ coins: latestPts }).catch(() => {});
+        }
+        window.forceSyncHeaderFromStore?.();
       } catch {}
-      window.showToast?.(`🎉 配對全清通關！獲得 +${earnedPts} pts！`, "success");
+      window.showToast?.(
+        wasCapped
+          ? `🎉 配對全清通關！本局實得 +${earnedPts} pts（今日單字遊戲點數已達上限）`
+          : `🎉 配對全清通關！獲得 +${earnedPts} pts！`,
+        "success"
+      );
     }
 
     renderStage();
