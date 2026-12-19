@@ -32,6 +32,8 @@ const UserStore = (() => {
     gacha_single_cost: 50,
     gacha_pack_cost: 140,
     gacha_pack_size: 3,
+    archive_single_cost: 75,
+    archive_pack_cost: 210,
     card_recycle_points: 25,
     secret_card_unlock_count: 12,
     secret_card_weight: 5,

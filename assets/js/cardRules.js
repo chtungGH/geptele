@@ -275,6 +275,21 @@ export function evaluateSeasonPools(seriesList = [], todayYmd = getTaipeiDateKey
   const seasonDaysList = annotatedSeason.map((s) => s.daysLeft).filter((d) => typeof d === "number");
   const seasonDaysLeft = seasonDaysList.length > 0 ? Math.min(...seasonDaysList) : null;
 
+  // 將非當季常駐系列依 seasonLabel 分組成「過往季別返場混池」（做法 1：整季 6～7 套混抽，絕不指定單一系列）
+  const archiveSeasonGroupMap = new Map();
+  archived
+    .filter((s) => s.poolType === "season" && s.enabled !== false)
+    .forEach((s) => {
+      const label = s.seasonLabel || "經典返場";
+      if (!archiveSeasonGroupMap.has(label)) {
+        archiveSeasonGroupMap.set(label, { seasonLabel: label, minSort: s.sortOrder, series: [] });
+      }
+      const g = archiveSeasonGroupMap.get(label);
+      g.minSort = Math.min(g.minSort, s.sortOrder);
+      g.series.push(s);
+    });
+  const archiveSeasonGroups = Array.from(archiveSeasonGroupMap.values()).sort((a, b) => a.minSort - b.minSort);
+
   return {
     todayYmd,
     usedCyclicSeason,
@@ -283,6 +298,7 @@ export function evaluateSeasonPools(seriesList = [], todayYmd = getTaipeiDateKey
     activeSeasonSeries: annotatedSeason,
     activeEventSeries: annotatedEvents,
     archivedSeries: archived,
+    archiveSeasonGroups,
     giftSeries: gift
   };
 }
@@ -322,15 +338,22 @@ export function getSeriesProgress(series, userCards = {}, unlockNeedRule = 12) {
 export function buildWeightedDrawPool({
   mode = "season",
   eventCategory = "",
+  archiveSeasonLabel = "",
   pools,
   userCards = {},
   unlockNeed = 12,
   secretWeight = 5
 }) {
-  const targetSeries =
-    mode === "event"
-      ? (pools.activeEventSeries || []).filter((s) => s.category === eventCategory)
-      : (pools.activeSeasonSeries || []);
+  let targetSeries = [];
+  if (mode === "event") {
+    targetSeries = (pools.activeEventSeries || []).filter((s) => s.category === eventCategory);
+  } else if (mode === "archive_season") {
+    // 做法 1：整季返場混池（該過往季別的全部常駐系列混抽，絕不指定單一系列）
+    const grp = (pools.archiveSeasonGroups || []).find((g) => g.seasonLabel === archiveSeasonLabel);
+    targetSeries = grp ? grp.series : [];
+  } else {
+    targetSeries = pools.activeSeasonSeries || [];
+  }
 
   const entries = [];
   const unlockedSecretCards = [];

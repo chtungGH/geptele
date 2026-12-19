@@ -146,6 +146,8 @@ function renderFeedDescription(ev) {
       return `${escapeHtml(p.icon || "📣")} ${name} 送給 <strong>${escapeHtml(p.targetName || "隊友")}</strong> 一句加油：「${escapeHtml(p.text || "")}」`;
     case "goal_reached":
       return `🎊 太棒了！在 ${name} 的助攻下，全組達成本週共同目標（${Number(p.target || 0)} 題），全員可領 +50 pts！`;
+    case "secret_card":
+      return `🎆 太神啦！${name} 抽到了「<strong>${escapeHtml(p.category || "")}</strong>」系列的隱藏版「<strong class="text-amber-700">👑 ${escapeHtml(p.cardName || "")}</strong>」！`;
     default:
       return `📌 ${name} 完成了新的學習紀錄！`;
   }

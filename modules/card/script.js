@@ -9,7 +9,8 @@ import {
   buildWeightedDrawPool,
   drawWeightedCards,
   getTaipeiDateKey
-} from "../../assets/js/cardRules.js?v=20261219b";
+} from "../../assets/js/cardRules.js?v=20261219d";
+import { loadUserGroupIds, pushGroupFeed } from "../../assets/js/groupStore.js?v=20261219a";
 
 const CARDS_META_CACHE_KEY = "boshen_cards_meta_v2_cache";
 const CARD_SETS_CACHE_KEY = "boshen_card_sets_v2_cache";
@@ -159,6 +160,9 @@ export default {
                 <i class="fa-solid fa-coins text-gilded mr-1.5"></i>
                 持有 <span id="card-user-coins" class="font-black text-cinnabar mx-1">--</span> 點
               </div>
+              <button id="open-my-album-btn" type="button" class="px-3.5 py-2 bg-gradient-to-r from-amber-200 via-yellow-100 to-amber-200 hover:brightness-95 text-amber-950 font-black text-xs rounded-xl border border-amber-400 transition cursor-pointer shadow-sm">
+                🏆 我的收藏冊 (<span id="hero-owned-summary">0/0</span>)
+              </button>
               <button id="open-recycle-btn" class="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 font-black text-xs rounded-xl border border-amber-300 transition cursor-pointer shadow-sm">
                 <i class="fa-solid fa-recycle mr-1"></i>多餘卡換點 (<span id="recycle-excess-count">0</span>張)
               </button>
@@ -177,16 +181,16 @@ export default {
           </div>
         </section>
 
-        <!-- 📚 系列切換列（預設進場只載入第 1 系列 13 張） -->
-        <section class="academy-card p-3 sm:p-4 space-y-3">
+        <!-- 📚 系列與收藏冊切換列 -->
+        <section id="card-album-anchor" class="academy-card p-3 sm:p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
-              <span class="text-xs font-black text-indigoInk"><i class="fa-solid fa-book-open text-cinnabar mr-1"></i>選擇圖鑑系列</span>
-              <span id="series-scope-hint" class="text-[11px] font-bold text-mutedText">每次僅顯示所選系列，流暢省流量</span>
+              <span class="text-xs font-black text-indigoInk"><i class="fa-solid fa-book-open text-cinnabar mr-1"></i>圖鑑瀏覽與返場補抽</span>
             </div>
-            <div class="flex items-center gap-1.5">
-              <button id="tab-scope-current" class="px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer bg-indigoInk text-white">當季開放</button>
-              <button id="tab-scope-archived" class="px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer bg-white border border-[#CFD9E7] text-mutedText hover:text-indigoInk hidden">🏛️ 歷屆典藏 (<span id="archived-owned-series-count">0</span>)</button>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="tab-scope-current" type="button" class="px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer bg-indigoInk text-white">✨ 當季開放</button>
+              <button id="tab-scope-archived" type="button" class="px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer bg-white border border-amber-300 text-amber-900 hover:bg-amber-50 hidden">🏛️ 經典返場 (<span id="archived-series-count">0</span>套)</button>
+              <button id="tab-scope-album" type="button" class="px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer bg-white border border-[#CFD9E7] text-indigoInk hover:bg-paperDark">🏆 我的全部收藏 (<span id="album-owned-count">0</span>張)</button>
             </div>
           </div>
           <div id="card-series-tabs" class="flex flex-wrap items-center gap-2">
@@ -194,8 +198,8 @@ export default {
           </div>
         </section>
 
-        <!-- 🖼️ 當前選定系列的 13 張圖鑑展示區 -->
-        <section class="academy-card p-4 sm:p-6 space-y-4">
+        <!-- 🖼️ 單一系列圖鑑展示區（當季開放 / 經典返場共用） -->
+        <section id="card-series-section" class="academy-card p-4 sm:p-6 space-y-4">
           <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#E9EFF6]">
             <div class="space-y-1">
               <div class="flex flex-wrap items-center gap-2">
@@ -205,8 +209,8 @@ export default {
               <p id="card-series-desc" class="text-xs text-mutedText font-medium"></p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <span id="card-collection-progress" class="text-xs font-black text-indigoInk bg-slate-100 px-3 py-1 rounded-full border border-slate-200">一般卡 0 / 12</span>
-              <span id="card-secret-progress" class="text-xs font-black text-amber-800 bg-amber-50 px-3 py-1 rounded-full border border-amber-300">🔒 隱藏卡未解鎖</span>
+              <span id="card-collection-progress" class="text-xs font-black text-indigoInk bg-slate-100 px-3 py-1 rounded-full border border-slate-200">已收集 0 / 12</span>
+              <span id="card-secret-progress" class="hidden text-xs font-black text-amber-800 bg-amber-50 px-3 py-1 rounded-full border border-amber-300"></span>
             </div>
           </div>
 
@@ -216,6 +220,51 @@ export default {
           <!-- 一般卡網格：12 張整齊排列（手機 2 張、桌機 4 張一列） -->
           <div id="card-grid-container" class="grid grid-cols-2 md:grid-cols-4 gap-3.5 sm:gap-4 pt-1">
             <p class="text-mutedText text-center col-span-full py-8 font-bold">正在載入卡牌資料...</p>
+          </div>
+        </section>
+
+        <!-- 🏆 我的全部收藏（精裝翻頁集卡冊：每頁 12 張全彩＋神秘典藏榮譽殿堂，絕不一字排開！） -->
+        <section id="card-album-section" class="hidden academy-card p-4 sm:p-6 space-y-5">
+          <!-- 總戰績摘要列 -->
+          <div class="grid grid-cols-3 gap-2.5 sm:gap-4">
+            <div class="rounded-2xl bg-[#FAFBFD] border border-[#DCE5F0] p-3 text-center">
+              <div class="text-[11px] font-bold text-mutedText">全圖鑑已收錄</div>
+              <div id="album-stat-owned" class="text-lg sm:text-xl font-black text-indigoInk mt-0.5">0 / 0</div>
+            </div>
+            <div class="rounded-2xl bg-gradient-to-b from-amber-50 to-white border border-amber-300 p-3 text-center">
+              <div class="text-[11px] font-bold text-amber-800">👑 全系列制霸</div>
+              <div id="album-stat-completed" class="text-lg sm:text-xl font-black text-amber-700 mt-0.5">0 / 0 套</div>
+            </div>
+            <div class="rounded-2xl bg-rose-50/70 border border-rose-200 p-3 text-center">
+              <div class="text-[11px] font-bold text-cinnabar">✨ 神秘典藏卡</div>
+              <div id="album-stat-secrets" class="text-lg sm:text-xl font-black text-cinnabar mt-0.5">0 張</div>
+            </div>
+          </div>
+
+          <!-- 👑 神秘典藏榮譽殿堂（有抽到隱藏版時集中炫耀） -->
+          <div id="album-secret-hall" class="hidden rounded-2xl border-2 border-amber-300 bg-gradient-to-br from-amber-50 via-yellow-50/60 to-white p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="font-serif font-black text-base text-amber-950">👑 我的神秘典藏榮譽殿堂</h3>
+              <span id="album-secret-hall-count" class="text-xs font-black text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full border border-amber-300">0 張</span>
+            </div>
+            <div id="album-secret-hall-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3"></div>
+          </div>
+
+          <!-- 📖 翻頁式全彩集卡冊（每頁 12 張，含系列快速篩選） -->
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E9EFF6]">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="font-serif font-black text-base sm:text-lg text-indigoInk">📖 我的全彩精裝收藏冊</h3>
+                <select id="album-filter-series" class="bg-white border border-[#CFD9E7] rounded-xl px-2.5 py-1 text-xs font-bold text-indigoInk cursor-pointer">
+                  <option value="all">全部已收藏系列</option>
+                </select>
+              </div>
+              <div id="album-pager-top" class="flex items-center gap-2 text-xs font-black text-indigoInk"></div>
+            </div>
+
+            <div id="album-cards-grid" class="grid grid-cols-2 md:grid-cols-4 gap-3.5 sm:gap-4"></div>
+
+            <div id="album-pager-bottom" class="flex items-center justify-center gap-3 pt-2"></div>
           </div>
         </section>
       </div>
@@ -327,13 +376,28 @@ export default {
     // DOM 參照
     const coinsDisplay = container.querySelector("#card-user-coins");
     const heroSeasonBadge = container.querySelector("#card-hero-season-badge");
+    const heroOwnedSummary = container.querySelector("#hero-owned-summary");
     const recycleExcessCountEl = container.querySelector("#recycle-excess-count");
     const poolSwitcherTabs = container.querySelector("#pool-switcher-tabs");
     const poolActivePanel = container.querySelector("#pool-active-panel");
     const tabScopeCurrent = container.querySelector("#tab-scope-current");
     const tabScopeArchived = container.querySelector("#tab-scope-archived");
-    const archivedOwnedCountEl = container.querySelector("#archived-owned-series-count");
+    const tabScopeAlbum = container.querySelector("#tab-scope-album");
+    const archivedSeriesCountEl = container.querySelector("#archived-series-count");
+    const albumOwnedCountEl = container.querySelector("#album-owned-count");
     const seriesTabsEl = container.querySelector("#card-series-tabs");
+    const seriesSectionEl = container.querySelector("#card-series-section");
+    const albumSectionEl = container.querySelector("#card-album-section");
+    const albumStatOwned = container.querySelector("#album-stat-owned");
+    const albumStatCompleted = container.querySelector("#album-stat-completed");
+    const albumStatSecrets = container.querySelector("#album-stat-secrets");
+    const albumSecretHall = container.querySelector("#album-secret-hall");
+    const albumSecretHallCount = container.querySelector("#album-secret-hall-count");
+    const albumSecretHallGrid = container.querySelector("#album-secret-hall-grid");
+    const albumFilterSeries = container.querySelector("#album-filter-series");
+    const albumPagerTop = container.querySelector("#album-pager-top");
+    const albumCardsGrid = container.querySelector("#album-cards-grid");
+    const albumPagerBottom = container.querySelector("#album-pager-bottom");
     const statsTitle = container.querySelector("#card-stats-title");
     const seriesStatusBadge = container.querySelector("#card-series-status-badge");
     const seriesDescEl = container.querySelector("#card-series-desc");
@@ -399,10 +463,15 @@ export default {
 
     // 抽卡工坊當前選中卡池：{ mode: 'season' } 或 { mode: 'event', category: '聖誕佳節' }
     let activeDrawTarget = { mode: "season", category: "" };
-    // 圖鑑頁籤範圍：'current'（當季開放＋節慶）| 'archived'（歷屆典藏）
+    // 圖鑑頁籤範圍：'current'（當季開放＋節慶）| 'archived'（經典返場補抽）| 'album'（我的全部收藏精裝翻頁冊）
     let activeScope = "current";
-    // 當前選定顯示的系列名稱（預設進場只顯示第 1 個系列 13 張！）
+    // 當前選定顯示的系列名稱（預設進場只顯示第 1 個系列！）
     let activeSeriesCategory = "";
+    // 我的全部收藏冊：系列篩選與目前頁碼（每頁 12 張）
+    let albumSeriesFilter = "all";
+    let albumCurrentPage = 1;
+    const ALBUM_PAGE_SIZE = 12;
+    let lastDrawMode = "season";
 
     let gachaTimers = [];
     let lastDrawnCards = [];
@@ -446,33 +515,62 @@ export default {
       return { items, totalExcess };
     }
 
+    function computeCollectionTotals() {
+      const unlockNeed = getRuleNum("secret_card_unlock_count", 12);
+      let totalCards = 0;
+      let ownedUnique = 0;
+      let ownedSecrets = 0;
+      let completedSeries = 0;
+      seriesList.forEach((s) => {
+        const prog = getSeriesProgress(s, userCards, unlockNeed);
+        totalCards += prog.totalCards;
+        ownedUnique += prog.totalOwned;
+        ownedSecrets += prog.ownedSecret;
+        if (prog.isCompleted) completedSeries += 1;
+      });
+      return { totalCards, ownedUnique, ownedSecrets, completedSeries, totalSeries: seriesList.length };
+    }
+
     function updateHeaderCoinsAndExcess() {
       coinsDisplay.textContent = userCoins;
       const { totalExcess } = computeExcessStats();
       recycleExcessCountEl.textContent = totalExcess;
+      const totals = computeCollectionTotals();
+      heroOwnedSummary.textContent = `${totals.ownedUnique}/${totals.totalCards}`;
+      albumOwnedCountEl.textContent = totals.ownedUnique;
+    }
+
+    function getClassicArchiveSeries() {
+      // 方案 A：所有非當季的常駐系列一律可隨時進入「經典返場」補抽；加上若玩家已擁有的過期節慶/贈品系列也保留展示
+      const seasonArchives = pools.archivedSeries.filter((s) => s.poolType === "season" && s.enabled !== false);
+      const ownedSpecials = [
+        ...pools.archivedSeries.filter((s) => s.poolType !== "season"),
+        ...pools.giftSeries
+      ].filter((s) => s.cards.some((c) => Number(userCards[c.id] || 0) > 0));
+      return [...seasonArchives, ...ownedSpecials];
     }
 
     function rebuildCatalogAndPools() {
       seriesList = buildSeriesCatalog(allCardsMeta, cardSetsMap);
       pools = evaluateSeasonPools(seriesList, getTaipeiDateKey());
 
-      // 若選中的 event 池已不存在，退回當季常駐混池
+      // 若選中的 event 或過往季別池已不存在，退回當季常駐混池
       if (activeDrawTarget.mode === "event") {
         const exists = pools.activeEventSeries.some((s) => s.category === activeDrawTarget.category);
         if (!exists) activeDrawTarget = { mode: "season", category: "" };
+      } else if (activeDrawTarget.mode === "archive_season") {
+        const exists = (pools.archiveSeasonGroups || []).some((g) => g.seasonLabel === activeDrawTarget.category);
+        if (!exists) activeDrawTarget = { mode: "season", category: "" };
       }
 
-      // 預設進場只留第一個系列（當季常駐第 1 套；若無則第一個節慶；再無則全部第一個）
       const currentTabSeries = [...pools.activeSeasonSeries, ...pools.activeEventSeries];
-      const archivedOwnedSeries = [...pools.archivedSeries, ...pools.giftSeries].filter((s) =>
-        s.cards.some((c) => Number(userCards[c.id] || 0) > 0)
-      );
+      const classicArchiveSeries = getClassicArchiveSeries();
 
-      if (activeScope === "archived" && archivedOwnedSeries.length === 0) {
+      if (activeScope === "archived" && classicArchiveSeries.length === 0) {
         activeScope = "current";
       }
 
-      const poolForScope = activeScope === "archived" ? archivedOwnedSeries : currentTabSeries;
+      const poolForScope = activeScope === "archived" ? classicArchiveSeries : currentTabSeries;
       if (!activeSeriesCategory || !poolForScope.some((s) => s.category === activeSeriesCategory)) {
         activeSeriesCategory = poolForScope[0]?.category || seriesList[0]?.category || "";
       }
@@ -484,9 +582,9 @@ export default {
         : "";
       heroSeasonBadge.textContent = `✨ ${pools.seasonLabel}（${pools.activeSeasonSeries.length} 套混池${daysText}）${eventHint}`;
 
-      // 歷屆典藏按鈕顯示控制
-      archivedOwnedCountEl.textContent = archivedOwnedSeries.length;
-      if (archivedOwnedSeries.length > 0) {
+      // 經典返場按鈕顯示控制
+      archivedSeriesCountEl.textContent = classicArchiveSeries.length;
+      if (classicArchiveSeries.length > 0) {
         tabScopeArchived.classList.remove("hidden");
       } else {
         tabScopeArchived.classList.add("hidden");
@@ -495,7 +593,15 @@ export default {
       updateHeaderCoinsAndExcess();
       renderPoolStudio();
       renderSeriesTabs();
-      renderActiveSeriesGrid();
+      if (activeScope === "album") {
+        seriesSectionEl.classList.add("hidden");
+        albumSectionEl.classList.remove("hidden");
+        renderMyAlbumView();
+      } else {
+        albumSectionEl.classList.add("hidden");
+        seriesSectionEl.classList.remove("hidden");
+        renderActiveSeriesGrid();
+      }
     }
 
     function renderPoolStudio() {
@@ -504,8 +610,10 @@ export default {
       const singleCost = getRuleNum("gacha_single_cost", 50);
       const defaultPackCost = getRuleNum("gacha_pack_cost", 140);
       const defaultPackSize = getRuleNum("gacha_pack_size", 3);
+      const archiveSingleCost = getRuleNum("archive_single_cost", 75);
+      const archivePackCost = getRuleNum("archive_pack_cost", 210);
 
-      // 1. 切換按鈕（當季常駐混池 + 各檔期內節慶獨立池）
+      // 1. 切換按鈕：當季主打混池 + 檔期內節慶限定獨立池 + 過往季別返場混池（按季混抽，絕不指定單一系列）
       poolSwitcherTabs.innerHTML = "";
 
       const seasonBtn = document.createElement("button");
@@ -515,7 +623,7 @@ export default {
         ? "px-4 py-2 rounded-xl text-xs sm:text-sm font-black bg-indigoInk text-white shadow cursor-pointer"
         : "px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-[#CFD9E7] text-indigoInk hover:bg-paperDark cursor-pointer";
       const sDays = typeof pools.seasonDaysLeft === "number" ? `・剩 ${pools.seasonDaysLeft} 天` : "";
-      seasonBtn.textContent = `✨ ${pools.seasonLabel}・混池（${pools.activeSeasonSeries.length} 套${sDays}）`;
+      seasonBtn.textContent = `✨ ${pools.seasonLabel}・當季混池（${pools.activeSeasonSeries.length} 套${sDays}）`;
       seasonBtn.onclick = () => {
         activeDrawTarget = { mode: "season", category: "" };
         if (pools.activeSeasonSeries.length > 0) {
@@ -526,6 +634,8 @@ export default {
         }
         renderPoolStudio();
         renderSeriesTabs();
+        albumSectionEl.classList.add("hidden");
+        seriesSectionEl.classList.remove("hidden");
         renderActiveSeriesGrid();
       };
       poolSwitcherTabs.appendChild(seasonBtn);
@@ -545,36 +655,73 @@ export default {
           activeSeriesCategory = ev.category;
           renderPoolStudio();
           renderSeriesTabs();
+          albumSectionEl.classList.add("hidden");
+          seriesSectionEl.classList.remove("hidden");
           renderActiveSeriesGrid();
         };
         poolSwitcherTabs.appendChild(evBtn);
       });
 
+      (pools.archiveSeasonGroups || []).forEach((grp) => {
+        const isArchSelected = activeDrawTarget.mode === "archive_season" && activeDrawTarget.category === grp.seasonLabel;
+        const archBtn = document.createElement("button");
+        archBtn.type = "button";
+        archBtn.className = isArchSelected
+          ? "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black bg-amber-600 text-white shadow cursor-pointer"
+          : "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 cursor-pointer";
+        archBtn.textContent = `🏛️ ${grp.seasonLabel}返場（${grp.series.length} 套・${archiveSingleCost}/${archivePackCost}點）`;
+        archBtn.onclick = () => {
+          activeDrawTarget = { mode: "archive_season", category: grp.seasonLabel };
+          activeScope = "archived";
+          if (grp.series.length > 0 && !grp.series.some((s) => s.category === activeSeriesCategory)) {
+            activeSeriesCategory = grp.series[0].category;
+          }
+          renderPoolStudio();
+          renderSeriesTabs();
+          albumSectionEl.classList.add("hidden");
+          seriesSectionEl.classList.remove("hidden");
+          renderActiveSeriesGrid();
+        };
+        poolSwitcherTabs.appendChild(archBtn);
+      });
+
       // 2. 當前卡池詳情與抽卡按鈕
       const isEvent = activeDrawTarget.mode === "event";
+      const isArchiveSeason = activeDrawTarget.mode === "archive_season";
       const activeEventObj = isEvent
         ? pools.activeEventSeries.find((s) => s.category === activeDrawTarget.category)
         : null;
+      const activeArchGrp = isArchiveSeason
+        ? (pools.archiveSeasonGroups || []).find((g) => g.seasonLabel === activeDrawTarget.category)
+        : null;
 
       const weighted = buildWeightedDrawPool({
-        mode: isEvent ? "event" : "season",
+        mode: activeDrawTarget.mode,
         eventCategory: activeEventObj?.category || "",
+        archiveSeasonLabel: activeArchGrp?.seasonLabel || "",
         pools,
         userCards,
         unlockNeed,
         secretWeight
       });
 
-      const packCost = isEvent && activeEventObj?.packCost > 0 ? activeEventObj.packCost : defaultPackCost;
-      const packSize = isEvent && activeEventObj?.packSize > 0 ? activeEventObj.packSize : defaultPackSize;
-      const evSingleCost = isEvent && activeEventObj?.packCost > 0
-        ? Math.max(10, Math.round((activeEventObj.packCost / Math.max(1, packSize)) * 1.07 / 5) * 5)
-        : singleCost;
-      const actualSingleCost = isEvent && activeEventObj?.packCost === defaultPackCost ? singleCost : (isEvent ? evSingleCost : singleCost);
+      let packCost = defaultPackCost;
+      let packSize = defaultPackSize;
+      let actualSingleCost = singleCost;
+
+      if (isArchiveSeason) {
+        actualSingleCost = archiveSingleCost;
+        packCost = archivePackCost;
+      } else if (isEvent && activeEventObj) {
+        packCost = activeEventObj.packCost > 0 ? activeEventObj.packCost : defaultPackCost;
+        packSize = activeEventObj.packSize > 0 ? activeEventObj.packSize : defaultPackSize;
+        if (activeEventObj.packCost > 0 && activeEventObj.packCost !== defaultPackCost) {
+          actualSingleCost = Math.max(10, Math.round((activeEventObj.packCost / Math.max(1, packSize)) * 1.07 / 5) * 5);
+        }
+      }
 
       const unlockedSecretCount = weighted.unlockedSecretCards.length;
       const targetNames = weighted.targetSeries.map((s) => s.category);
-      const regularPoolSize = weighted.entries.filter((e) => !e.isSecret).length;
 
       const secretBannerHtml = unlockedSecretCount > 0
         ? `<div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-black">
@@ -586,38 +733,48 @@ export default {
 
       poolActivePanel.className = isEvent
         ? "rounded-2xl border-2 border-rose-300 bg-gradient-to-br from-rose-50 via-white to-amber-50 p-4 sm:p-5 space-y-3.5"
-        : "rounded-2xl border border-[#DCE5F0] bg-[#FAFBFD] p-4 sm:p-5 space-y-3.5";
+        : isArchiveSeason
+          ? "rounded-2xl border-2 border-amber-300 bg-gradient-to-br from-amber-50 via-white to-yellow-50/60 p-4 sm:p-5 space-y-3.5"
+          : "rounded-2xl border border-[#DCE5F0] bg-[#FAFBFD] p-4 sm:p-5 space-y-3.5";
+
+      const panelTitleHtml = isEvent
+        ? `🎄 限時特別卡池：${escapeHtml(activeEventObj.category)}`
+        : isArchiveSeason
+          ? `🏛️ ${escapeHtml(activeArchGrp.seasonLabel)}・經典返場混池`
+          : `✨ ${escapeHtml(pools.seasonLabel)}・當季主打混池`;
+
+      const panelBadgeHtml = isEvent && activeEventObj?.seasonEnd
+        ? `<span class="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-rose-100 text-cinnabar border border-rose-300">檔期至 ${escapeHtml(activeEventObj.seasonEnd)}${typeof activeEventObj.daysLeft === "number" ? `（剩 ${activeEventObj.daysLeft} 天）` : ""}</span>`
+        : isArchiveSeason
+          ? `<span class="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">經典返場・${archiveSingleCost}/${archivePackCost} 點</span>`
+          : typeof pools.seasonDaysLeft === "number"
+            ? `<span class="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigoInk border border-indigo-200">本季剩餘 ${pools.seasonDaysLeft} 天</span>`
+            : "";
+
+      const panelDescHtml = isEvent
+        ? `<div>${escapeHtml(activeEventObj.description || "限時節慶專屬系列")}（限時獨立卡池，專屬收集本系列卡牌）</div>`
+        : isArchiveSeason
+          ? `<div>本季返場收錄 <strong class="text-amber-950">${targetNames.length} 套系列</strong>共同混抽</div><div class="mt-0.5 text-slate-600">（${escapeHtml(targetNames.join("、"))}）</div>`
+          : `<div>本季主打收錄 <strong class="text-indigoInk">${targetNames.length} 套系列</strong></div><div class="mt-0.5 text-slate-600">（${escapeHtml(targetNames.join("、"))}）</div>`;
 
       poolActivePanel.innerHTML = `
         <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div class="space-y-1.5">
             <div class="flex flex-wrap items-center gap-2">
-              <h2 class="font-serif font-black text-base sm:text-lg ${isEvent ? "text-cinnabar" : "text-indigoInk"}">
-                ${isEvent ? `🎄 限時特別卡池：${escapeHtml(activeEventObj.category)}` : `✨ ${escapeHtml(pools.seasonLabel)}・常駐混池`}
+              <h2 class="font-serif font-black text-base sm:text-lg ${isEvent ? "text-cinnabar" : isArchiveSeason ? "text-amber-950" : "text-indigoInk"}">
+                ${panelTitleHtml}
               </h2>
-              ${
-                isEvent && activeEventObj?.seasonEnd
-                  ? `<span class="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-rose-100 text-cinnabar border border-rose-300">檔期至 ${escapeHtml(activeEventObj.seasonEnd)}${typeof activeEventObj.daysLeft === "number" ? `（剩 ${activeEventObj.daysLeft} 天）` : ""}</span>`
-                  : typeof pools.seasonDaysLeft === "number"
-                    ? `<span class="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigoInk border border-indigo-200">本季剩餘 ${pools.seasonDaysLeft} 天</span>`
-                    : ""
-              }
+              ${panelBadgeHtml}
             </div>
-            <p class="text-xs text-mutedText font-medium leading-relaxed">
-              ${
-                isEvent
-                  ? `${escapeHtml(activeEventObj.description || "限時節慶專屬系列")}（限時獨立卡池，專屬收集本系列卡牌）`
-                  : `本季收錄 <strong>${targetNames.length} 套系列</strong>（${escapeHtml(targetNames.join("、"))}）`
-              }
-            </p>
+            <div class="text-xs text-mutedText font-medium leading-relaxed">${panelDescHtml}</div>
             <div>${secretBannerHtml}</div>
           </div>
 
           <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button id="btn-draw-single" type="button" class="px-4 py-2.5 rounded-xl bg-white hover:bg-paperDark border-2 border-indigoInk text-indigoInk font-black text-xs sm:text-sm transition cursor-pointer shadow-sm">
+            <button id="btn-draw-single" type="button" class="px-4 py-2.5 rounded-xl bg-white hover:bg-paperDark border-2 ${isArchiveSeason ? "border-amber-600 text-amber-950" : "border-indigoInk text-indigoInk"} font-black text-xs sm:text-sm transition cursor-pointer shadow-sm">
               🎴 單抽 1 張（${actualSingleCost} 點）
             </button>
-            <button id="btn-draw-pack" type="button" class="px-5 py-2.5 rounded-xl ${isEvent ? "bg-cinnabar hover:bg-cinnabarHover" : "bg-indigoInk hover:bg-indigoLight"} text-white font-black text-xs sm:text-sm transition cursor-pointer shadow btn-storybook">
+            <button id="btn-draw-pack" type="button" class="px-5 py-2.5 rounded-xl ${isEvent ? "bg-cinnabar hover:bg-cinnabarHover" : isArchiveSeason ? "bg-amber-600 hover:bg-amber-700" : "bg-indigoInk hover:bg-indigoLight"} text-white font-black text-xs sm:text-sm transition cursor-pointer shadow btn-storybook">
               🎁 抽 1 包 ${packSize} 張（${packCost} 點）
             </button>
           </div>
@@ -633,21 +790,28 @@ export default {
     function renderSeriesTabs() {
       const unlockNeed = getRuleNum("secret_card_unlock_count", 12);
       const currentTabSeries = [...pools.activeSeasonSeries, ...pools.activeEventSeries];
-      const archivedOwnedSeries = [...pools.archivedSeries, ...pools.giftSeries].filter((s) =>
-        s.cards.some((c) => Number(userCards[c.id] || 0) > 0)
-      );
+      const classicArchiveSeries = getClassicArchiveSeries();
 
       // 更新範圍按鈕樣式
       tabScopeCurrent.className = activeScope === "current"
-        ? "px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer bg-indigoInk text-white"
-        : "px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer bg-white border border-[#CFD9E7] text-mutedText hover:text-indigoInk";
-      tabScopeArchived.className = `${archivedOwnedSeries.length === 0 ? "hidden " : ""}px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer ${
+        ? "px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer bg-indigoInk text-white shadow-sm"
+        : "px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer bg-white border border-[#CFD9E7] text-mutedText hover:text-indigoInk";
+      tabScopeArchived.className = `${classicArchiveSeries.length === 0 ? "hidden " : ""}px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer ${
         activeScope === "archived"
-          ? "bg-amber-600 text-white"
-          : "bg-white border border-amber-300 text-amber-800 hover:bg-amber-50"
+          ? "bg-amber-600 text-white shadow-sm"
+          : "bg-white border border-amber-300 text-amber-900 hover:bg-amber-50"
       }`;
+      tabScopeAlbum.className = activeScope === "album"
+        ? "px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer bg-gradient-to-r from-amber-500 to-yellow-500 text-white shadow-sm"
+        : "px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer bg-white border border-[#CFD9E7] text-indigoInk hover:bg-paperDark";
 
-      const list = activeScope === "archived" ? archivedOwnedSeries : currentTabSeries;
+      if (activeScope === "album") {
+        seriesTabsEl.classList.add("hidden");
+        return;
+      }
+      seriesTabsEl.classList.remove("hidden");
+
+      const list = activeScope === "archived" ? classicArchiveSeries : currentTabSeries;
       seriesTabsEl.innerHTML = "";
 
       if (list.length === 0) {
@@ -687,6 +851,8 @@ export default {
         btn.textContent = `${isEv ? "🎄 " : ""}${series.category} (${badgeText})`;
         btn.onclick = () => {
           activeSeriesCategory = series.category;
+          syncDrawTargetForSeries(series);
+          renderPoolStudio();
           renderSeriesTabs();
           renderActiveSeriesGrid();
         };
@@ -694,26 +860,196 @@ export default {
       });
     }
 
-    tabScopeCurrent.onclick = () => {
-      activeScope = "current";
-      const list = [...pools.activeSeasonSeries, ...pools.activeEventSeries];
-      if (list.length > 0 && !list.some((s) => s.category === activeSeriesCategory)) {
-        activeSeriesCategory = list[0].category;
+    function syncDrawTargetForSeries(series) {
+      if (!series) return;
+      if (series.poolStatus === "active_event") {
+        activeDrawTarget = { mode: "event", category: series.category };
+      } else if (series.poolStatus === "active_season") {
+        activeDrawTarget = { mode: "season", category: "" };
+      } else if (series.poolType === "season" && series.enabled !== false) {
+        const grp = (pools.archiveSeasonGroups || []).find((g) =>
+          g.series.some((s) => s.category === series.category)
+        );
+        if (grp) {
+          activeDrawTarget = { mode: "archive_season", category: grp.seasonLabel };
+        }
       }
-      renderSeriesTabs();
-      renderActiveSeriesGrid();
-    };
-    tabScopeArchived.onclick = () => {
-      activeScope = "archived";
-      const list = [...pools.archivedSeries, ...pools.giftSeries].filter((s) =>
-        s.cards.some((c) => Number(userCards[c.id] || 0) > 0)
-      );
-      if (list.length > 0 && !list.some((s) => s.category === activeSeriesCategory)) {
-        activeSeriesCategory = list[0].category;
+    }
+
+    const switchToScope = (nextScope) => {
+      activeScope = nextScope;
+      if (nextScope === "current") {
+        const list = [...pools.activeSeasonSeries, ...pools.activeEventSeries];
+        if (list.length > 0 && !list.some((s) => s.category === activeSeriesCategory)) {
+          activeSeriesCategory = list[0].category;
+        }
+        const curSeries = list.find((s) => s.category === activeSeriesCategory) || list[0];
+        if (curSeries) syncDrawTargetForSeries(curSeries);
+      } else if (nextScope === "archived") {
+        const list = getClassicArchiveSeries();
+        if (list.length > 0 && !list.some((s) => s.category === activeSeriesCategory)) {
+          activeSeriesCategory = list[0].category;
+        }
+        const archSeries = list.find((s) => s.category === activeSeriesCategory) || list[0];
+        if (archSeries) syncDrawTargetForSeries(archSeries);
       }
+      renderPoolStudio();
       renderSeriesTabs();
-      renderActiveSeriesGrid();
+      if (activeScope === "album") {
+        seriesSectionEl.classList.add("hidden");
+        albumSectionEl.classList.remove("hidden");
+        renderMyAlbumView();
+      } else {
+        albumSectionEl.classList.add("hidden");
+        seriesSectionEl.classList.remove("hidden");
+        renderActiveSeriesGrid();
+      }
     };
+
+    tabScopeCurrent.onclick = () => switchToScope("current");
+    tabScopeArchived.onclick = () => switchToScope("archived");
+    tabScopeAlbum.onclick = () => switchToScope("album");
+    container.querySelector("#open-my-album-btn").onclick = () => {
+      switchToScope("album");
+      container.querySelector("#card-album-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+
+    function renderMyAlbumView() {
+      const unlockNeed = getRuleNum("secret_card_unlock_count", 12);
+      const totals = computeCollectionTotals();
+      albumStatOwned.textContent = `${totals.ownedUnique} / ${totals.totalCards}`;
+      albumStatCompleted.textContent = `${totals.completedSeries} / ${totals.totalSeries} 套`;
+      albumStatSecrets.textContent = `${totals.ownedSecrets} 張`;
+
+      // 1. 整理所有已抽到的卡片與神秘典藏卡
+      const ownedSecretsList = [];
+      const ownedAllList = [];
+      const ownedSeriesNames = [];
+
+      seriesList.forEach((series) => {
+        const prog = getSeriesProgress(series, userCards, unlockNeed);
+        let hasAnyInSeries = false;
+        series.cards.forEach((card) => {
+          const count = Math.floor(Number(userCards[card.id] || 0));
+          if (count <= 0) return;
+          hasAnyInSeries = true;
+          const entry = { card, series, count, prog };
+          ownedAllList.push(entry);
+          if (card.isSecret) ownedSecretsList.push(entry);
+        });
+        if (hasAnyInSeries) ownedSeriesNames.push(series.category);
+      });
+
+      // 渲染「👑 我的神秘典藏榮譽殿堂」
+      if (ownedSecretsList.length > 0) {
+        albumSecretHall.classList.remove("hidden");
+        albumSecretHallCount.textContent = `${ownedSecretsList.length} 張`;
+        albumSecretHallGrid.innerHTML = "";
+        ownedSecretsList.forEach(({ card, series, count, prog }) => {
+          const el = document.createElement("div");
+          el.className = "rounded-2xl overflow-hidden border-2 border-amber-400 bg-white shadow-sm hover:-translate-y-1 transition cursor-pointer secret-gold-glow";
+          el.innerHTML = `
+            <div class="w-full aspect-[3/4] relative bg-slate-900 overflow-hidden">
+              <img src="${escapeHtml(getFastImageSrc(card.imageUrl))}" alt="${escapeHtml(card.name)}" loading="lazy" class="w-full h-full object-cover" />
+              <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[10px] font-black shadow">👑 典藏</span>
+            </div>
+            <div class="p-2 text-center bg-gradient-to-r from-amber-50 via-yellow-50 to-amber-50">
+              <div class="text-[10px] font-bold text-amber-700 truncate">${escapeHtml(series.category)}</div>
+              <div class="text-xs font-black text-amber-950 truncate">${escapeHtml(card.name)}</div>
+            </div>
+          `;
+          el.onclick = () => openCardDetailModal(card, series, count, prog);
+          albumSecretHallGrid.appendChild(el);
+        });
+      } else {
+        albumSecretHall.classList.add("hidden");
+      }
+
+      // 更新系列篩選下拉選單
+      if (albumSeriesFilter !== "all" && !ownedSeriesNames.includes(albumSeriesFilter)) {
+        albumSeriesFilter = "all";
+        albumCurrentPage = 1;
+      }
+      albumFilterSeries.innerHTML =
+        `<option value="all">全部已收藏（${ownedAllList.length} 張）</option>` +
+        ownedSeriesNames
+          .map((cat) => {
+            const cnt = ownedAllList.filter((e) => e.series.category === cat).length;
+            return `<option value="${escapeHtml(cat)}" ${albumSeriesFilter === cat ? "selected" : ""}>${escapeHtml(cat)}（${cnt} 張）</option>`;
+          })
+          .join("");
+      albumFilterSeries.onchange = () => {
+        albumSeriesFilter = albumFilterSeries.value;
+        albumCurrentPage = 1;
+        renderMyAlbumView();
+      };
+
+      // 依篩選結果分頁（每頁 12 張，翻頁式精裝冊，絕不一字排開！）
+      const filtered = albumSeriesFilter === "all"
+        ? ownedAllList
+        : ownedAllList.filter((e) => e.series.category === albumSeriesFilter);
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / ALBUM_PAGE_SIZE));
+      albumCurrentPage = Math.max(1, Math.min(totalPages, albumCurrentPage));
+      const startIdx = (albumCurrentPage - 1) * ALBUM_PAGE_SIZE;
+      const pageItems = filtered.slice(startIdx, startIdx + ALBUM_PAGE_SIZE);
+
+      const buildPagerHtml = () => {
+        if (filtered.length <= ALBUM_PAGE_SIZE) return "";
+        return `
+          <button type="button" data-album-page="prev" ${albumCurrentPage <= 1 ? "disabled" : ""} class="px-3 py-1 rounded-xl bg-white border border-[#CFD9E7] hover:bg-paperDark disabled:opacity-40 text-xs font-black text-indigoInk cursor-pointer disabled:cursor-not-allowed">◀ 上一頁</button>
+          <span class="text-xs font-black text-indigoInk px-1">第 ${albumCurrentPage} / ${totalPages} 頁</span>
+          <button type="button" data-album-page="next" ${albumCurrentPage >= totalPages ? "disabled" : ""} class="px-3 py-1 rounded-xl bg-white border border-[#CFD9E7] hover:bg-paperDark disabled:opacity-40 text-xs font-black text-indigoInk cursor-pointer disabled:cursor-not-allowed">下一頁 ▶</button>
+        `;
+      };
+      const pagerHtml = buildPagerHtml();
+      albumPagerTop.innerHTML = pagerHtml;
+      albumPagerBottom.innerHTML = pagerHtml;
+      [albumPagerTop, albumPagerBottom].forEach((wrap) => {
+        wrap.querySelectorAll("[data-album-page]").forEach((btn) => {
+          btn.onclick = () => {
+            const dir = btn.getAttribute("data-album-page");
+            albumCurrentPage = dir === "prev" ? Math.max(1, albumCurrentPage - 1) : Math.min(totalPages, albumCurrentPage + 1);
+            renderMyAlbumView();
+          };
+        });
+      });
+
+      albumCardsGrid.innerHTML = "";
+      if (pageItems.length === 0) {
+        albumCardsGrid.innerHTML = `
+          <div class="col-span-full py-12 text-center space-y-2">
+            <div class="text-4xl">📖</div>
+            <p class="text-sm font-black text-indigoInk">你的收藏冊還是空的喔！</p>
+            <p class="text-xs font-bold text-mutedText">快去做測驗累積點數，回到上方抽出你的第一包典藏卡吧！</p>
+          </div>
+        `;
+        return;
+      }
+
+      pageItems.forEach(({ card, series, count, prog }) => {
+        const isSecret = Boolean(card.isSecret);
+        const cardEl = document.createElement("div");
+        cardEl.className = isSecret
+          ? "rounded-2xl overflow-hidden flex flex-col border-2 border-amber-400 bg-gradient-to-b from-amber-50 to-white hover:-translate-y-1 transition shadow-sm cursor-pointer secret-gold-glow"
+          : "rounded-2xl overflow-hidden flex flex-col border border-[#CFD9E7] bg-white hover:border-cinnabar hover:-translate-y-1 transition shadow-sm cursor-pointer";
+        cardEl.innerHTML = `
+          <div class="w-full aspect-[3/4] relative overflow-hidden bg-slate-100">
+            <img src="${escapeHtml(getFastImageSrc(card.imageUrl))}" alt="${escapeHtml(card.name)}" loading="lazy" class="w-full h-full object-cover" />
+            <span class="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-black shadow ${
+              isSecret ? "bg-amber-400 text-amber-950" : "bg-slate-900/70 text-white"
+            }">${isSecret ? "👑 神秘典藏" : escapeHtml(series.category)}</span>
+            <span class="absolute top-2 right-2 px-2 py-0.5 ${isSecret ? "bg-amber-500 text-slate-950" : "bg-indigoInk/90 text-white"} rounded-full text-[11px] font-black shadow">×${count}</span>
+          </div>
+          <div class="p-2.5 sm:p-3 flex items-center justify-between gap-1">
+            <h4 class="font-black text-xs sm:text-sm truncate ${isSecret ? "text-amber-950" : "text-indigoInk"}">${escapeHtml(card.name)}</h4>
+            ${count >= 2 ? `<span class="text-[10px] font-black text-amber-700 shrink-0">可換點</span>` : ""}
+          </div>
+        `;
+        cardEl.onclick = () => openCardDetailModal(card, series, count, prog);
+        albumCardsGrid.appendChild(cardEl);
+      });
+    }
 
     function renderActiveSeriesGrid() {
       const unlockNeed = getRuleNum("secret_card_unlock_count", 12);
@@ -742,10 +1078,13 @@ export default {
         seriesStatusBadge.textContent = `限時限定池${typeof poolSeriesObj.daysLeft === "number" ? `・剩 ${poolSeriesObj.daysLeft} 天` : ""}`;
       } else if (poolSeriesObj.poolStatus === "active_season") {
         seriesStatusBadge.className = "text-[11px] font-black px-2.5 py-0.5 rounded-full bg-emerald-50 text-jade border border-emerald-300";
-        seriesStatusBadge.textContent = `${series.seasonLabel || "當季"}開放中`;
-      } else {
+        seriesStatusBadge.textContent = `${series.seasonLabel || "當季"}主打中`;
+      } else if (series.poolType === "season" && series.enabled !== false) {
         seriesStatusBadge.className = "text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300";
-        seriesStatusBadge.textContent = "🏛️ 休季典藏（暫停抽卡・一般卡仍可交換）";
+        seriesStatusBadge.textContent = `🏛️ ${series.seasonLabel || "過往季別"}返場混池（可至上方抽卡工坊混抽）`;
+      } else {
+        seriesStatusBadge.className = "text-[11px] font-black px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-300";
+        seriesStatusBadge.textContent = "🏛️ 節慶典藏（限時已結束）";
       }
 
       collectionProgressEl.textContent = `已收集 ${prog.ownedRegular} / ${prog.regularTotal}`;
@@ -806,8 +1145,7 @@ export default {
               ${isOwned ? `<span class="absolute top-2 right-2 px-2 py-0.5 bg-amber-500 text-slate-950 rounded-full text-[11px] font-black shadow">×${count}</span>` : ""}
             </div>
             <div class="p-2.5 text-center ${isOwned ? "bg-gradient-to-r from-amber-50 via-yellow-50 to-amber-50" : "bg-slate-900"}">
-              <div class="font-mono text-[10px] font-bold ${isOwned ? "text-amber-700" : "text-amber-300/80"}">${escapeHtml(sc.id)}</div>
-              <h4 class="font-black text-xs sm:text-sm truncate mt-0.5 ${isOwned ? "text-amber-950" : "text-amber-200"}">
+              <h4 class="font-black text-xs sm:text-sm truncate ${isOwned ? "text-amber-950" : "text-amber-200"}">
                 ${isOwned ? escapeHtml(sc.name) : "？？？神秘典藏卡"}
               </h4>
             </div>
@@ -859,12 +1197,11 @@ export default {
 
           <div class="p-2.5 sm:p-3 flex flex-col justify-between flex-grow">
             <div class="flex items-center justify-between gap-1">
-              <span class="font-mono text-[10px] font-bold text-mutedText">${escapeHtml(card.id)}</span>
-              ${count >= 2 ? `<span class="text-[10px] font-black text-amber-700">可換卡/換點</span>` : ""}
+              <h4 class="font-black text-xs sm:text-sm truncate ${isOwned ? "text-indigoInk" : "text-slate-400"}">
+                ${escapeHtml(card.name)}
+              </h4>
+              ${count >= 2 ? `<span class="text-[10px] font-black text-amber-700 shrink-0">可換點</span>` : ""}
             </div>
-            <h4 class="font-black text-xs sm:text-sm truncate mt-0.5 ${isOwned ? "text-indigoInk" : "text-slate-400"}">
-              ${escapeHtml(card.name)}
-            </h4>
           </div>
         `;
 
@@ -878,7 +1215,7 @@ export default {
       const isSecret = Boolean(card.isSecret);
       const recyclePts = getRuleNum("card_recycle_points", 25);
 
-      modalCardId.textContent = `${card.id} · ${series.category}`;
+      modalCardId.textContent = series.category;
       if (isSecret) {
         modalCardBadge.textContent = isOwned ? "👑 神秘典藏卡" : "✨ 神秘典藏卡";
         modalCardBadge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-black border bg-amber-500/20 border-amber-400 text-amber-300";
@@ -912,16 +1249,48 @@ export default {
       modalCardActions.innerHTML = "";
 
       if (isOwned && count >= 2) {
-        const singleRecycleBtn = document.createElement("button");
-        singleRecycleBtn.type = "button";
-        singleRecycleBtn.className = "w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition cursor-pointer";
-        singleRecycleBtn.textContent = `♻️ 回收 1 張多餘卡換回 +${recyclePts} 點（將保留 ${count - 1} 張）`;
-        singleRecycleBtn.onclick = async () => {
-          if (!confirm(`確定回收 1 張「${card.name}」換回 +${recyclePts} 點嗎？（回收後仍保有 ${count - 1} 張）`)) return;
-          await performRecycle({ [card.id]: 1 });
+        const maxRecycle = count - 1;
+        let selectedQty = maxRecycle; // 預設直接選 N - 1 張（保留最後 1 張）
+
+        const panel = document.createElement("div");
+        panel.className = "w-full rounded-2xl bg-slate-950/90 border border-amber-500/40 p-3 space-y-2.5";
+        panel.innerHTML = `
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <div class="text-slate-300 font-bold">
+              選擇回收張數 <span id="single-recycle-keep" class="text-amber-300 font-black ml-1">（將保留 1 張）</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" id="single-rec-dec" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 font-black text-white cursor-pointer">−</button>
+              <span id="single-rec-qty" class="w-8 text-center font-black text-amber-300 text-sm">${selectedQty}</span>
+              <button type="button" id="single-rec-inc" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 font-black text-white cursor-pointer">＋</button>
+            </div>
+          </div>
+          <button type="button" id="single-rec-go" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition cursor-pointer shadow">
+            ♻️ 立即回收 ${selectedQty} 張（+${selectedQty * recyclePts} 點）
+          </button>
+        `;
+
+        const qtyEl = panel.querySelector("#single-rec-qty");
+        const keepEl = panel.querySelector("#single-recycle-keep");
+        const goBtn = panel.querySelector("#single-rec-go");
+        const syncSingleUi = () => {
+          qtyEl.textContent = selectedQty;
+          keepEl.textContent = `（將保留 ${count - selectedQty} 張）`;
+          goBtn.textContent = `♻️ 立即回收 ${selectedQty} 張（+${selectedQty * recyclePts} 點）`;
+        };
+        panel.querySelector("#single-rec-dec").onclick = () => {
+          if (selectedQty > 1) { selectedQty -= 1; syncSingleUi(); }
+        };
+        panel.querySelector("#single-rec-inc").onclick = () => {
+          if (selectedQty < maxRecycle) { selectedQty += 1; syncSingleUi(); }
+        };
+        goBtn.onclick = async () => {
+          goBtn.disabled = true;
+          goBtn.textContent = "回收處理中...";
+          await performRecycle({ [card.id]: selectedQty });
           cardModal.classList.add("hidden");
         };
-        modalCardActions.appendChild(singleRecycleBtn);
+        modalCardActions.appendChild(panel);
       }
 
       cardModal.classList.remove("hidden");
@@ -937,10 +1306,14 @@ export default {
 
       const unlockNeed = getRuleNum("secret_card_unlock_count", 12);
       const secretWeight = getRuleNum("secret_card_weight", 5);
-      const isEvent = activeDrawTarget.mode === "event";
+      const drawMode = activeDrawTarget.mode;
+      const targetCat = activeDrawTarget.category;
+      lastDrawMode = drawMode;
+
       const weighted = buildWeightedDrawPool({
-        mode: isEvent ? "event" : "season",
-        eventCategory: activeDrawTarget.category,
+        mode: drawMode,
+        eventCategory: drawMode === "event" ? targetCat : "",
+        archiveSeasonLabel: drawMode === "archive_season" ? targetCat : "",
         pools,
         userCards,
         unlockNeed,
@@ -991,7 +1364,13 @@ export default {
         const drawnUrls = drawnCards.map((c) => c.imageUrl).filter(Boolean);
         cacheOwnedCardImages([DEFAULT_CARD_BACK_URL, ...drawnUrls]);
 
-        playGachaSequence(drawnCards, prevCounts, isEvent ? activeDrawTarget.category : pools.seasonLabel);
+        const stagePoolName =
+          drawMode === "archive_season"
+            ? `${targetCat}・返場混池`
+            : drawMode === "event"
+              ? targetCat
+              : pools.seasonLabel;
+        playGachaSequence(drawnCards, prevCounts, stagePoolName);
       } catch (err) {
         console.error(err);
         window.showToast?.(`抽卡儲存失敗：${err.message}`, "error");
@@ -1061,7 +1440,7 @@ export default {
                     isSecret ? "bg-amber-400 text-slate-950" : isNew ? "bg-emerald-500 text-white" : "bg-slate-900/85 text-amber-300"
                   }">${isSecret ? "👑 隱藏卡！" : isNew ? "✨ NEW" : "重複 (+1)"}</span>
                   <div class="absolute bottom-0 inset-x-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-transparent p-2.5 text-left">
-                    <p class="text-[10px] text-amber-300 font-bold truncate">${escapeHtml(card.category)} · ${escapeHtml(card.id)}</p>
+                    <p class="text-[10px] text-amber-300 font-bold truncate">${escapeHtml(card.category)}</p>
                     <p class="text-xs sm:text-sm font-black text-white truncate">${escapeHtml(card.name)}</p>
                   </div>
                 </div>
@@ -1079,14 +1458,19 @@ export default {
             flipInner.classList.add("is-flipped");
             flippedCount += 1;
             gachaFlipCounter.textContent = `已翻開：${flippedCount} / ${drawnCards.length}`;
-            if (isSecret) window.SoundFX?.playVictory?.();
-            else window.SoundFX?.playTap?.();
+            if (isSecret) {
+              window.SoundFX?.playVictory?.();
+              launchSecretFireworks();
+              broadcastSecretCardToGroups(card);
+            } else {
+              window.SoundFX?.playTap?.();
+            }
 
             if (flippedCount === drawnCards.length) {
               gachaFinishBtn.disabled = false;
               gachaFlipAllBtn.classList.add("hidden");
               const hasSecret = drawnCards.some((c) => c.isSecret);
-              gachaStageTitle.textContent = hasSecret ? "👑 奇蹟降臨！抽到神秘典藏卡！" : "🎉 全部揭曉完成！";
+              gachaStageTitle.textContent = hasSecret ? "🎆 奇蹟降臨！抽到神秘典藏卡！" : "🎉 全部揭曉完成！";
             }
           };
 
@@ -1134,16 +1518,145 @@ export default {
       const tDone = setTimeout(() => {
         gachaModal.classList.add("hidden");
         isCollecting = false;
-        // 抽完後自動切到第一張抽到卡片的系列，讓孩子馬上看進度條變化！
-        const firstCat = lastDrawnCards[0]?.category;
-        if (firstCat && seriesList.some((s) => s.category === firstCat)) {
-          activeScope = "current";
-          activeSeriesCategory = firstCat;
-        }
+        // 保持回到抽卡前原本停留的分頁與系列位置（不亂跳頁），僅原地刷新進度與卡片！
         rebuildCatalogAndPools();
       }, 900);
       gachaTimers.push(tDone);
     };
+
+    // ==================== 🎆 神秘典藏卡全螢幕煙火 ＋ 共學小組喜報廣播 ====================
+    let fireworksRafId = 0;
+    let fireworksCanvasEl = null;
+
+    function stopSecretFireworks() {
+      if (fireworksRafId) {
+        cancelAnimationFrame(fireworksRafId);
+        fireworksRafId = 0;
+      }
+      if (fireworksCanvasEl && fireworksCanvasEl.parentNode) {
+        fireworksCanvasEl.parentNode.removeChild(fireworksCanvasEl);
+      }
+      fireworksCanvasEl = null;
+    }
+
+    function launchSecretFireworks() {
+      stopSecretFireworks();
+      const canvas = document.createElement("canvas");
+      canvas.id = "secret-fireworks-canvas";
+      canvas.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:9999;";
+      document.body.appendChild(canvas);
+      fireworksCanvasEl = canvas;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const resize = () => {
+        canvas.width = Math.floor(window.innerWidth * dpr);
+        canvas.height = Math.floor(window.innerHeight * dpr);
+      };
+      resize();
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+
+      const colors = ["#fde047", "#f59e0b", "#fb7185", "#38bdf8", "#a78bfa", "#34d399", "#ffffff"];
+      const particles = [];
+      const spawnBurst = (cx, cy) => {
+        const count = 46 + Math.floor(Math.random() * 20);
+        const mainColor = colors[Math.floor(Math.random() * colors.length)];
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.2;
+          const speed = 2.2 + Math.random() * 5.2;
+          particles.push({
+            x: cx,
+            y: cy,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 1.1,
+            alpha: 1,
+            decay: 0.012 + Math.random() * 0.012,
+            size: 2.2 + Math.random() * 2.8,
+            color: Math.random() < 0.65 ? mainColor : colors[Math.floor(Math.random() * colors.length)]
+          });
+        }
+      };
+
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      const burstSchedule = [0, 320, 680, 1080, 1550, 2100, 2650];
+      burstSchedule.forEach((delay) => {
+        const t = setTimeout(() => {
+          if (!fireworksCanvasEl) return;
+          spawnBurst(W * (0.18 + Math.random() * 0.64), H * (0.16 + Math.random() * 0.42));
+        }, delay);
+        gachaTimers.push(t);
+      });
+
+      const startMs = performance.now();
+      const tick = (now) => {
+        ctx.clearRect(0, 0, W, H);
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.075;
+          p.vx *= 0.986;
+          p.alpha -= p.decay;
+          if (p.alpha <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          ctx.globalAlpha = Math.max(0, p.alpha);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        if (now - startMs < 4600 || particles.length > 0) {
+          fireworksRafId = requestAnimationFrame(tick);
+        } else {
+          stopSecretFireworks();
+        }
+      };
+      fireworksRafId = requestAnimationFrame(tick);
+    }
+
+    const announcedSecretThisSession = new Set();
+    async function broadcastSecretCardToGroups(card) {
+      if (!card || !card.isSecret) return;
+      const key = `${currentLicenseKey}:${card.id}`;
+      if (announcedSecretThisSession.has(key)) return;
+      announcedSecretThisSession.add(key);
+
+      const profile = store?.getState?.()?.profile || {};
+      const actorName = String(profile.name || "").trim() || currentLicenseKey;
+      window.showToast?.(`🎆 恭喜 ${actorName} 抽到「${card.category}」的隱藏版「${card.name}」！`, "success");
+
+      if (!currentLicenseKey || currentLicenseKey === "GUEST" || currentLicenseKey === "50TEST") return;
+      try {
+        const groupIds = await loadUserGroupIds(currentLicenseKey, db);
+        if (!Array.isArray(groupIds) || groupIds.length === 0) return;
+        await Promise.all(
+          groupIds.map((gid) =>
+            pushGroupFeed(
+              gid,
+              {
+                type: "secret_card",
+                actorUid: currentLicenseKey,
+                actorName,
+                payload: {
+                  category: card.category || "",
+                  cardName: card.name || "",
+                  cardId: card.id || ""
+                }
+              },
+              db
+            ).catch(() => {})
+          )
+        );
+        window.showToast?.(`📢 已向共學小組播報：${actorName} 抽到「${card.category}」的隱藏版！`, "success");
+      } catch (err) {
+        console.warn("[Card] 共學小組隱藏卡喜報推播失敗:", err);
+      }
+    }
 
     // ==================== ♻️ 多餘重複卡半價回收 ====================
     function renderRecycleModal() {
@@ -1236,7 +1749,12 @@ export default {
     }
 
     container.querySelector("#open-recycle-btn").onclick = () => {
+      // 開啟批次回收視窗時，預設每張多餘一般卡直接選取 N - 1 張（保護最後 1 張）
+      const { items } = computeExcessStats();
       recycleDraft = {};
+      items.forEach((it) => {
+        if (!it.card.isSecret) recycleDraft[it.id] = it.maxRecycle;
+      });
       renderRecycleModal();
       recycleModal.classList.remove("hidden");
     };
@@ -1382,7 +1900,8 @@ export default {
             updateHeaderCoinsAndExcess();
             renderPoolStudio();
             renderSeriesTabs();
-            renderActiveSeriesGrid();
+            if (activeScope === "album") renderMyAlbumView();
+            else renderActiveSeriesGrid();
           }
         }
       });
@@ -1390,6 +1909,7 @@ export default {
 
     return () => {
       clearGachaTimers();
+      stopSecretFireworks();
       if (typeof unsubscribeStore === "function") unsubscribeStore();
     };
   }
