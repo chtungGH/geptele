@@ -94,6 +94,7 @@ function onOpen() {
     .addItem("1. 同步公告 (最新消息 → announcements)", "syncAnnouncements")
     .addItem("2. 完整同步單字與例句 (GEPT_Core_2000)", "syncWordsAll")
     .addItem("3. 完整同步閱讀測驗 (Reading → reading_quizzes)", "syncReadingAll")
+    .addItem("🧹 清空並重建閱讀測驗 (清除舊資料後重傳)", "resetAndSyncReadingAll")
     .addItem("4. 完整同步授權管制 (授權管制 → licenses)", "syncLicensesAll")
     .addItem("5. 同步計分規則 (game_rules → game_config/rules)", "syncRules")
     .addItem("6. 同步卡牌圖鑑 (cards_meta → cards_meta)", "syncCards")
@@ -192,6 +193,19 @@ function pickField_(rowObj, candidates, fallback) {
     const k = candidates[i];
     if (rowObj[k] !== undefined && rowObj[k] !== null && String(rowObj[k]).trim() !== "") {
       return rowObj[k];
+    }
+  }
+  const rowKeys = Object.keys(rowObj || {});
+  for (let i = 0; i < candidates.length; i++) {
+    const target = String(candidates[i]).toLowerCase().replace(/\s+/g, "");
+    for (let j = 0; j < rowKeys.length; j++) {
+      const rk = rowKeys[j];
+      if (rk.toLowerCase().replace(/\s+/g, "") === target) {
+        const val = rowObj[rk];
+        if (val !== undefined && val !== null && String(val).trim() !== "") {
+          return val;
+        }
+      }
     }
   }
   return fallback !== undefined ? fallback : "";
@@ -763,7 +777,7 @@ function parseReadingQuestions_(r) {
 
   const out = [];
   for (let n = 1; n <= 10; n++) {
-    const ans = String(pickField_(r, ["q" + n + "_answer", "answer_" + n, "ans" + n, "題" + n + "答案"], "")).trim();
+    const ans = String(pickField_(r, ["q" + n + "_word", "q" + n + "_answer", "answer_" + n, "word_" + n, "ans" + n, "題" + n + "答案"], "")).trim();
     if (!ans) continue;
     const rawOpts = String(pickField_(r, ["q" + n + "_options", "options_" + n, "opt" + n, "題" + n + "選項"], "")).trim();
     const opts = rawOpts
@@ -777,7 +791,7 @@ function parseReadingQuestions_(r) {
     out.push({
       id: n,
       blank_key: "blank_" + n,
-      target_word: String(pickField_(r, ["q" + n + "_target_word", "target_word_" + n], ans)).trim(),
+      target_word: String(pickField_(r, ["q" + n + "_target_word", "target_word_" + n, "q" + n + "_word"], ans)).trim(),
       answer: ans,
       options: opts.length > 0 ? opts : [ans],
       explanation: String(pickField_(r, ["q" + n + "_explanation", "explanation_" + n, "exp" + n, "題" + n + "解析"], "")).trim()
@@ -794,7 +808,7 @@ function buildReadingPayload_(r) {
     payload: {
       quiz_id: qid,
       Title_E: String(pickField_(r, ["Title_E", "title_e", "英文標題"], "")).trim(),
-      Title_C: String(pickField_(r, ["Title_C", "title_c", "中文標題"], "")).trim(),
+      Title_C: String(pickField_(r, ["Title_C", "Title_CHT", "title_c", "title_cht", "中文標題"], "")).trim(),
       category: String(pickField_(r, ["category", "分類", "主題"], "")).trim(),
       difficulty: String(pickField_(r, ["difficulty", "難度", "等級"], "elem1")).trim().toLowerCase(),
       essay: String(pickField_(r, ["essay", "英文文章"], "")).trim(),
@@ -819,6 +833,36 @@ function syncReadingAll() {
   chunkPatch_("reading_quizzes", mapObj, 20);
   bumpMetaVersion_("reading_quizzes");
   SpreadsheetApp.getUi().alert("✅ 已同步 " + Object.keys(mapObj).length + " 篇克漏字閱讀測驗至 reading_quizzes！");
+}
+
+function resetAndSyncReadingAll() {
+  const ui = SpreadsheetApp.getUi();
+  const sheet = findSheetByMatcher_("READING");
+  const rows = readSheetObjects_(sheet);
+  const mapObj = {};
+  rows.forEach(function (r) {
+    const built = buildReadingPayload_(r);
+    if (built) mapObj[built.id] = built.payload;
+  });
+  const count = Object.keys(mapObj).length;
+  if (count === 0) {
+    ui.alert("⚠️ Reading 工作表沒有可同步的有效篇目，已取消清空操作。");
+    return;
+  }
+
+  const confirm = ui.alert(
+    "🧹 清空並重建閱讀測驗",
+    "這將刪除 Firebase 上的舊資料（reading_quizzes、reading_index、reading），並重新上傳試算表目前的 " + count + " 篇閱讀測驗。\n（不會影響單字庫、帳號授權、卡牌或用戶紀錄）\n\n確定要執行嗎？",
+    ui.ButtonSet.YES_NO
+  );
+  if (confirm !== ui.Button.YES) return;
+
+  ["reading_quizzes", "reading_index", "reading"].forEach(function (nodePath) {
+    try { fbRequest_(nodePath, "delete"); } catch (e) {}
+  });
+  chunkPatch_("reading_quizzes", mapObj, 20);
+  bumpMetaVersion_("reading_quizzes");
+  ui.alert("✅ 已清空舊閱讀資料並重建 " + count + " 篇閱讀測驗至 reading_quizzes！");
 }
 
 function syncReadingIncremental() {
