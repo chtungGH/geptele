@@ -70,7 +70,7 @@ export function buildWordListPrintHtml({
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8" />
-  <title>${escapeHtml(title)}｜玩轉 GEPT 英檢學院</title>
+  <title>${escapeHtml(title)}｜智柏數位教育・GEPT 初級英檢學院</title>
   <style>
     @page { size: A4 portrait; margin: 12mm 12mm 14mm 12mm; }
     * { box-sizing: border-box; }
@@ -123,7 +123,7 @@ export function buildWordListPrintHtml({
 <body>
   <header class="sheet-header">
     <div>
-      <div class="brand-tag">玩轉 GEPT 英檢學院・純單字檢核表</div>
+      <div class="brand-tag">智柏數位教育｜GEPT 初級英檢學院・純單字檢核表</div>
       <h1>${escapeHtml(title)}</h1>
       ${subtitle ? `<p class="subtitle">${escapeHtml(subtitle)}</p>` : ""}
     </div>
@@ -136,7 +136,7 @@ export function buildWordListPrintHtml({
   ${bodyHtml}
   <footer class="sheet-footer">
     <span>※ 本清單僅含英文單字與詞性，供親子口試、拼字聽寫與紙本複習檢核使用。</span>
-    <span>玩轉 GEPT 英檢學院</span>
+    <span>智柏數位教育｜GEPT 初級英檢學院</span>
   </footer>
 </body>
 </html>`;

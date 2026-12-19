@@ -180,7 +180,7 @@ export const FAQ_ITEMS = [
         <p class="p-3 rounded-xl bg-amber-50/90 border border-amber-200 text-xs sm:text-sm text-amber-950">
           依據《消費者保護法》第 19 條及行政院《通訊交易解除權合理例外情事適用準則》第 2 條第 5 款規定，「非以有形媒介提供之數位內容或一經提供即為完成之線上服務，經消費者事先同意始提供者」，<strong class="text-cinnabar font-black">不適用七日無條件退費（鑑賞期）</strong>之規定。
         </p>
-        <p>為保障您的消費權益，本站提供以下明確機制：</p>
+        <p>本平台（智柏數位教育｜GEPT 初級英檢學院）由<strong>「智柏數位教育工作室」</strong>營運管理，為保障您的消費權益，提供以下明確機制：</p>
         <ol class="space-y-2.5 list-decimal pl-5">
           <li>
             <strong class="text-indigoInk">先試用、再購買：</strong>

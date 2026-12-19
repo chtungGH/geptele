@@ -350,7 +350,7 @@ export function printWordSearchA4(puzzle, {
     `).join("")}
   </div>
 
-  <div class="footer">GEPT Oxford Club 玩轉英檢學院${userId ? ` · 學員 ${escapeHtml(userId)}` : ""}</div>
+  <div class="footer">智柏數位教育｜GEPT 初級英檢學院${userId ? ` · 學員 ${escapeHtml(userId)}` : ""}</div>
 </body>
 </html>`;
 
@@ -737,7 +737,7 @@ function renderWordSearchA4Canvas(puzzle, {
   ctx.font = `600 20px ${SANS}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
-  ctx.fillText(`GEPT Oxford Club 玩轉英檢學院${userId ? ` · 學員 ${userId}` : ""}`, M, H - 76);
+  ctx.fillText(`智柏數位教育｜GEPT 初級英檢學院${userId ? ` · 學員 ${userId}` : ""}`, M, H - 76);
 
   ctx.textAlign = "right";
   ctx.fillText(`第 ${pageNum} / ${totalPages} 頁`, W - M, H - 76);

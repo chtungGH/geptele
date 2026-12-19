@@ -67,7 +67,7 @@ export default {
           <div class="hero-banner-scrim"></div>
           <div class="relative z-10 h-full flex flex-col justify-center p-6 sm:px-9 sm:py-7 max-w-2xl">
             <div class="flex flex-wrap items-center gap-2 mb-2.5">
-              <span class="seal-stamp text-xs px-2.5 py-0.5">GEPT 初級特訓</span>
+              <span class="seal-stamp text-xs px-2.5 py-0.5">智柏數位教育｜GEPT 初級英檢學院</span>
               <span class="text-xs font-bold text-mutedText">
                 歡迎回來，<strong class="text-indigoInk">${escapeHtml(displayName)}</strong>！
               </span>
